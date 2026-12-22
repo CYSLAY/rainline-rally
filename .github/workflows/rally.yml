@@ -1,0 +1,48 @@
+name: Rainline Pages
+on:
+  push:
+    branches: [main]
+  issues:
+    types: [opened, edited, deleted, transferred, reopened, closed]
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: rainline-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Verify driver replays and build the public standings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node publish.mjs
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.release.outputs.page_url }}
+    steps:
+      - id: release
+        uses: actions/deploy-pages@v4
