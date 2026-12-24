@@ -386,7 +386,7 @@ function noiseTex(){
  let t=new T.DataTexture(dat,n,n);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=4;t.needsUpdate=true;return t
 }
 ;
-function makeProps(){
+function makeProps(point,surface){
  const m=(c,r=.73,metalness=0)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness}),
  blk=m(0x13191e), orange=m(0xff4a10),grey=m(0x8d918f,.38,.37),light=m(0xe4e3d9),wood=m(0x47392f),
  white='#faf8ef',ink='#14171a',red='#ff5418';
@@ -497,36 +497,163 @@ function makeProps(){
  let tape=canvasMat(1024,32,(c,w,h)=>{
   c.fillStyle=white;c.fillRect(0,0,w,h);c.fillStyle='#cc200c';for(let i=0;i<1024;i+=128)c.fillRect(i,0,64,h)
  });
+ // Three metre tiles, shared by the farm, its boundary wall and the sawmill.
+ function exterior(seed,paintTile){
+  const mat=canvasMat(512,512,(c,w,h)=>{
+   const r=rng(seed);
+   paintTile(c,r);
+   const img=c.getImageData(0,0,w,h),pixels=img.data;
+   for(let i=0;i<pixels.length;i+=4){
+    const grain=(r()+r()-1)*32;
+    pixels[i]+=grain;pixels[i+1]+=grain;pixels[i+2]+=grain
+   }
+   c.putImageData(img,0,0)
+  },false);
+  mat.map.wrapS=mat.map.wrapT=T.RepeatWrapping;
+  mat.bumpMap=mat.map;mat.bumpScale=.017;mat.roughness=.81;
+  return mat
+ }
+ const stone=exterior(421,(c,r)=>{
+  c.fillStyle='#424241';c.fillRect(0,0,512,512);
+  for(let y=0;y<512;y+=32){
+   let n=5+Math.floor(r()*4),start=-r()*72,step=512/n;
+   for(let i=0;i<n;i++){
+    const x=start+i*step,size=step-2,col=Math.floor(98+r()*55),warmth=Math.floor(17*r())-7;
+    const corners=[[3,r()*5],[size-5,1],[size,5],[size-1,26],[size-6,30],[6,30-r()*3],[0,27],[1,7]];
+    for(let dx of [0,512]){
+     c.beginPath();for(let p of corners)c.lineTo(x+dx+p[0],y+p[1]);c.closePath();
+     c.fillStyle='rgb('+(col+warmth)+','+(col+4)+','+(col+7-warmth)+')';c.fill();
+     c.save();c.clip();
+     c.fillStyle='#ffffff25';c.fillRect(x+dx,y,size,4);
+     c.fillStyle='#241d1966';c.fillRect(x+dx,y+26,size,6);
+     for(let j=0;j<27;j++){
+      c.fillStyle=j%3?'#1c221022':'#f9f4dc33';
+      c.fillRect(x+dx+r()*size,y+r()*32,1+r()*11,1+r()*6)
+     }
+     c.restore()
+    }
+   }
+  }
+ }),boards=exterior(193,(c,r)=>{
+  for(let x=0;x<512;x+=32){
+   c.fillStyle=['#853b2c','#893629','#702e24','#923e31','#83362a'][Math.floor(5*r())];
+   c.fillRect(x,0,32,512);
+   for(let j=0;j<120;j++){
+    c.fillStyle=j%3?'#33161a1d':'#edc08724';
+    c.fillRect(x+r()*31,r()*612-100,.5+2*r(),15+90*r())
+   }
+   c.fillStyle='#2b150f';c.fillRect(x,0,2,512);
+   c.fillStyle='#dd9a7660';c.fillRect(x+2,0,2,512)
+  }
+ }),slate=exterior(77,(c,r)=>{
+  for(let y=0;y<512;y+=32)for(let x=y%64?-32:0;x<512;x+=64){
+   const t=49+Math.floor(r()*22);
+   c.fillStyle='rgb('+t+','+(t+9)+','+(t+14)+')';c.fillRect(x,y,64,32);
+   c.fillStyle='#1c2028a0';c.fillRect(x,y,2,32);c.fillRect(x,y,64,5);
+   c.fillStyle='#a3aaaf66';c.fillRect(x,y+30,64,2)
+  }
+ });
+ // One atlas for compressed end spirals and the lengthwise straw on the roll.
+ const straw=exterior(731,(c,r)=>{
+  c.fillStyle='#ac8345';c.fillRect(0,0,512,512);
+  for(let cap of [false,true]){
+   c.save();
+   c.beginPath();c.rect(cap?0:256,0,256,512);c.clip();
+   if(cap){
+    c.translate(128,256);c.scale(.5,1);
+    c.beginPath();
+    for(let i=0;i<1700;i++){
+     let t=i*.07,d=t*2.17+3*S(t*3)+1.3*C(t*7);
+     c.lineTo(d*C(t),d*S(t)*.973)
+    }
+    c.strokeStyle='#44260d7c';c.lineWidth=5;c.stroke()
+   }
+   for(let ink of ['#3623149a','#ffe2a17f','#6245219a','#d6ad6399','#eacc8d91']){
+    c.beginPath();
+    for(let i=0;i<1600;i++){
+     let t=TAU*r(),d=252*Math.sqrt(r()),length=cap?4+r()*31:8+r()*53;
+     let x=cap?C(t)*d:256+r()*256,y=cap?S(t)*d:r()*512;
+     let a=(cap?t+PI/2:PI/2)+(r()-.5)*(cap?1.4:.53);
+     c.moveTo(x,y);c.lineTo(x+C(a)*length,y+S(a)*length)
+    }
+    c.lineWidth=cap?2.1:1.4;c.strokeStyle=ink;c.stroke()
+   }
+   c.restore()
+  }
+  for(let x of [302,460]){
+   c.fillStyle='#43250abc';c.fillRect(x,0,4,512);
+   c.fillStyle='#c2a373';c.fillRect(x+2,0,2,512)
+  }
+ });
+ const trim=m(0xccc4a9),lampGlass=m(0x23303a,.22,.42),plank=m(0x856b4c);
+ // Match the texel scale across the gables, walls, and roof slopes.
+ function clad(o,mat,x,y,z,w,h,d){
+  let q=box(o,mat,x,y,z,w,h,d),uv=q.geometry.attributes.uv;
+  for(let i=0;i<uv.count;i++){
+   let face=i>>3;
+   uv.setXY(i,uv.getX(i)*(face===0?d:w)/3,uv.getY(i)*(face===1?d:h)/3)
+  }
+  return q
+ }
+ function spar(o,mat,start,end,w,h=w){
+  const q=box(o,mat,0,0,0,w,h,start.distanceTo(end)+.022);
+  q.position.lerpVectors(start,end,.5);
+  q.quaternion.setFromRotationMatrix(new T.Matrix4().lookAt(end,start,q.up));return q
+ }
+ function gabled(o,mat,w,d,h,rake){
+  const run=w/2,rise=run*Math.tan(rake),beam=(run+.32)/C(rake);
+  clad(o,mat,0,(h-1.85)/2,0,w,h+1.85,d);
+  for(let s of [-1,1]){
+   const z=s*d/2;
+   poly(o,mat,[-run,h,z,run,h,z,0,h+rise,z],[0,0,w/3,0,run/3,rise/3],s===1?[0,1,2]:[2,1,0]);
+   const roof=group(o,0,h+rise,0);roof.rotation.z=-s*rake;
+   // Rotate the tiling so the long edge of each slate follows the eaves.
+   clad(roof,slate,s*beam/2,.065,0,d+.63,.15,beam).rotation.y=PI/2;
+   box(roof,wood,s*(beam-.073),-.077,0,.15,.18,d+.64);
+   box(roof,trim,s*beam/2,-.015,d/2+.325,beam,.213,.084);
+   box(o,wood,s*run,h-.124,0,.17,.21,d+.18);
+  }
+  box(o,blk,0,h+rise+.11,0,.25,.132,d+.68);
+ }
  return function makeGroup(chunk,a,b){
   let p=group(chunk);
   function stand(d,l,h=0){let o=group(p);o.position.copy(point(d,l,h));o.rotation.y=-at(d).yaw;return o}
   for(let side of [-1,1]){
    for(let d=a;d<b;d+=16){
     if(river(d)>.09||abs(d-16)<12||abs(d-LENGTH)<10)continue;
+    // Preserve both edge markers through sharp bends; stagger them on the straights.
+    if(abs(at(d).k)<.009&&((d/16)%2===0?1:-1)!==side)continue;
     let st=stand(d,side*4.32);
     box(st,light,0,.43,0,.105,1.05,.095);box(st,blk,0,.787,.051,.109,.196,.012);
     box(st,orange,0,.78,.06,.068,.063,.016)
    }
-   // Roadside timber poles with a sagging pair of conductors
-   if(side===-1&&a%512<252){
+   // Service lines to the mill and farm, sagging between insulators.
+   if(side===-1){
     for(let d=a;d<b;d+=32){
+     if((d<288||d>576)&&(d<960||d>1248))continue;
      let st=stand(d,side*6.6);box(st,wood,0,3.72,0,.16,8.5,.16);box(st,wood,0,7.52,0,1.75,.14,.14);
      for(let u of [-.7,.7]){
       box(st,grey,u,7.68,0,.105,.24,.105);
-      let from=point(d,side*6.6+u,7.8),to=point(d+32,side*6.6+u,7.8);
-      if(d%512<224)tube(p,blk,[from,from.clone().lerp(to,.5).add(new V(0,-.99,0)),to],.014,4,8)
+      if(d===576||d===1248)continue;
+      function head(t){const angle=at(t).yaw;return point(t,side*6.6,7.8).add(new V(u*C(angle),0,u*S(angle)))}
+      let from=head(d),to=head(d+32);
+      tube(p,blk,[from,from.clone().lerp(to,.5).add(new V(0,-.99,0)),to],.014,4,8)
      }
     }
    }
    for(let turn of bends){
-    let k=turn.start+17;if(turn.dir===side||k>=b||k<a)continue;
-    for(let j=0;j<4;j++){
-     let st=stand(k+j*15,4.75*side);
+    if(turn.dir===side||turn.start>=b||turn.start+turn.len<a)continue;
+    const count=clamp(Math.round(abs(turn.degrees)/16),2,6);
+    for(let j=0;j<count;j++){
+     const d=turn.start+17+j*Math.min(19,(turn.len-34)/(count-1));
+     if(d<a||d>=b)continue;
+     let st=stand(d,4.75*side);
      box(st,grey,0,.67,0,.068,1.61,.068);
      plate(st,bendSign[side===-1?1:0],0,1.31,.09,.96,.69).rotation.y=-side*.23
     }
    }
-   if(openSide(a+32,side)>.22){
+   const clearing=side<0?a<640&&b>540:a<1260&&b>1050;
+   if(!clearing&&openSide(a+32,side)>.22){
     for(let i=a;i<=b;i+=4){
      const l=side*5.374;let p1=point(i,l,.69),p2=point(i+4,l,.69);
      box(p,grey,p1.x,p1.y-.43,p1.z,.115,.97,.125);
@@ -616,18 +743,19 @@ function makeProps(){
    box(bridge,girders,0,-.449,-32,10.24,.61,64.1);
   }
   // Timber waiting for collection at the edge of the forest.
-  for(let [d,side] of [[361,-1],[666,1],[912,-1],[1492,-1],[2324,-1],[2968,1]]){
+  for(let [d,side] of [[361,-1],[666,1]]){
    if(d<a||d>=b)continue;
    const r=rng(d),grain=rng(7911+d);
-   for(let n=0;n<2;n++){
+   for(let n=0;n<(d===361?2:1);n++){
     const mid=d+9*n,off=6.9*side,logs=stand(mid,off);
     const tilt=(surface(mid-4,5.53*side)-surface(mid+4,5.53*side))/8;
     const base=.094+Math.min(0,surface(mid,5.53*side)-surface(mid,off))*.76;
     const vs=[],uv=[],ix=[],ends=[],cut=[],ci=[];
-    for(let row=0;row<5;row++)for(let j=0;j<7-row;j++){
+    const rows=d===361?5-n:3;
+    for(let row=0;row<rows;row++)for(let j=0;j<7-row;j++){
      const x=(j-3+row*.5)*.47+(grain()-.5)*.041,y=row*.396+base+(grain()-.5)*.042,z=r()*.68;
      const radius=.202+r()*.044,phase=r()*TAU,start=grain()*2,span=1.14+grain()*.4;
-     const nodes=14,len=7.55+grain()*.4;
+     const nodes=14,len=(d===361?7.55:4.82)+grain()*.4;
      for(let k=0;k<=8;k++){
       const t=k/8,w=z+len*(t-.5),cx=x+.023*S(phase+t*5),cy=y+tilt*w+.023*C(phase+t*4);
       const face=k===0||k===8,index=ends.length/3,id=Math.floor(grain()*4);
@@ -648,40 +776,215 @@ function makeProps(){
      }
     }
     poly(logs,rind,vs,uv,ix);poly(logs,logEnd,ends,cut,ci);
-    for(let u of [-1,1])box(logs,darkPost,u*1.73,.74,.3,.116,2.45,.15).rotation.z=-u*.1;
-    // The contact patch follows the bank instead of a flat horizontal plane.
-    let pos=[],tex=[],tri=[];
-    for(let j=0;j<=12;j++)for(let i=0;i<=8;i++){
-     let x=off+(i/8-.5)*4.81,q=mid-.34+(j/12-.5)*10.12,k=pos.length/3;
-     pos.push(...point(q,x,.038).toArray());tex.push(i/8,j/12);
-     if(i&&j)tri.push(k-10,k-9,k,k-10,k,k-1)
-    }
-    poly(p,timberShade,pos,tex,tri)
+    for(let u of [-1,1])box(logs,darkPost,u*1.73,.2*rows-.26,.3,.116,.4*rows+.45,.15).rotation.z=-u*.1;
+    shade(mid-.34,off,4.81,d===361?10.12:7.33)
    }
   }
-  // Small farm buildings in the clearing.
-  for(let [d,side] of [[585,-1],[1156,1],[1196,1],[2156,-1],[2528,1]]){
+  // Ground contact follows the same bank as the forest floor.
+  function shade(d,l,w,h){
+   let pos=[],tex=[],tri=[];
+   const nx=Math.ceil(w),nz=Math.ceil(h);
+   for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
+    const k=pos.length/3;
+    pos.push(...point(d+(j/nz-.5)*h,l+(i/nx-.5)*w,.042).toArray());tex.push(i/nx,j/nz);
+    if(i&&j)tri.push(k-nx-2,k-nx-1,k,k-nx-2,k,k-1)
+   }
+   poly(p,timberShade,pos,tex,tri)
+  }
+  // Buttressed stumps in the cleared strips. Reuse the felled spruce textures.
+  for(let [d,l] of [[508,7.4],[513,10],[522,6.1],[538,-7.2],[542,-9.8],[546,-6.6],
+                    [551,-13],[566,7.9],[568,10.1],[591,6.7],[604,-8],[611,-10],[614,-6.1],[639,7.3]]){
    if(d<a||d>=b)continue;
-   let barn=stand(d,13*side,1.22);barn.rotation.y+=side*.39;
-   const wall=m(0x7d3526),tin=m(0x373e41,.45,.45);
-   box(barn,wall,0,.29,0,8.3,6.4,7.53);
-   for(let j=0;j<34;j++){
-    box(barn,wall,-4.05+j*.246,.29,3.8,.052,6.42,.074);
-    if(j<30)box(barn,wall,-side*4.16,.37,3.62-j*.247,.09,6.28,.07)
+   const stump=stand(d,l),r=rng(179*d),radius=.23+.18*r(),h=.31+.42*r(),phase=TAU*r();
+   const u=.25+.5*Math.floor(2*r()),v=.25+.5*Math.floor(2*r()),tilt=.29*r()-.145;
+   const vs=[],uv=[],ix=[],ends=[0,h,0],cut=[u,v],ci=[],n=18;
+   for(let j=0;j<3;j++)for(let i=0;i<=n;i++){
+    const t=TAU*i/n,root=Math.pow(.5+.5*S(5*t+phase),2);
+    const rad=radius*(1+.076*S(3*t+phase)+.058*C(7*t)+(j===0?.39+.96*root:j===1?.11+.24*root:0));
+    const x=rad*C(t),z=rad*S(t),y=j===0?-.48:j===1?h*.31:h+x*tilt+.018*C(9*t+phase);
+    const k=vs.length/3;
+    vs.push(x,y,z);uv.push(phase+.24*y,i/n);
+    if(i&&j)ix.push(k-n-2,k-1,k,k-n-2,k,k-n-1);
+    if(j===2){
+     ends.push(x,y,z);cut.push(u+.238*C(t),v+.238*S(t));
+     if(i)ci.push(0,i+1,i)
+    }
    }
+   poly(stump,rind,vs,uv,ix);poly(stump,logEnd,ends,cut,ci);
+   shade(d,l,5*radius,5*radius)
+  }
+  // Small groups left in the field after baling. The roll rests on the
+  // crossfall; a slightly flattened underside prevents a floating silhouette.
+  for(let [d,l,angle] of [[1065,10.9,-.54],[1068,16.3,-.19],[1081,23.6,.49],
+       [1111,14.2,.32],[1128,-12,.64],[1131,-13.8,.71],[1144,-22,-.35],
+       [1209,-11.4,.49],[1215,-19.1,-.71],[1215,-22.3,-.54],[1229,-14.7,.22]]){
+   if(d<a||d>=b)continue;
+   const r=rng(Math.floor(93*d+l)),radius=.78+.16*r(),half=.73+.16*r(),phase=r()*TAU;
+   const across=point(d,l+.77).sub(point(d,l-.77)),along=point(d+.77,l).sub(point(d-.77,l));
+   const base=group(p);base.position.copy(point(d,l));
+   base.quaternion.setFromUnitVectors(new V(0,1,0),across.cross(along).normalize());
+   const bale=group(base,0,.887*radius,0);bale.rotation.y=angle-at(d).yaw;
+   const vs=[],uv=[],ix=[],n=24;
+   let previous;
+   for(let j=0;j<5;j++){
+    const f=[-1,-.896,0,.896,1][j],cap=abs(f)===1;
+    const center=vs.length/3;
+    if(cap){vs.push(0,0,f*(half-.054));uv.push(.25,.5)}
+    const start=vs.length/3;
+    for(let i=0;i<=n;i++){
+     const t=TAU*i/n-PI*.5,k=vs.length/3;
+     const rad=radius*((cap?.897:1)+.018*C(5*t+phase)+.016*S(11*t+j));
+     const x=rad*C(t),y=Math.max(-.92*radius,rad*S(t)),z=f*(half+.022*C(7*t+phase));
+     vs.push(x,y,z);uv.push(.755+.229*f,.028+.944*i/n);
+     if(i&&j)ix.push(previous+i-1,previous+i,k,previous+i-1,k,k-1)
+    }
+    previous=start;
+    if(cap){
+     for(let i=0;i<=n;i++){
+      const t=TAU*i/n+phase,k=vs.length/3,s=(start+i)*3;
+      vs.push(vs[s],vs[s+1],vs[s+2]);uv.push(.25+.238*C(t),.5+.476*S(t));
+      if(i)ix.push(center,f<0?k:k-1,f<0?k-1:k)
+     }
+    }
+   }
+   poly(bale,straw,vs,uv,ix);shade(d,l,3.55*radius,3.23*radius)
+  }
+  // The mill has a shallow pitched roof, open work bays and stickered lumber.
+  if(a<=585&&585<b){
+   const mill=stand(585,-11.6,.17);
+   shade(585,-11.6,11.5,17);
+   box(mill,wood,-3.55,1.14,0,.18,4.84,13.4);
+   box(mill,wood,0,1.26,-6.58,7,5.12,.14);
+   for(let z of [-6.6,-2.2,2.2,6.6]){
+    for(let s of [-1,1]){
+     const x=s*3.47,top=4.23+s*.61;
+     clad(mill,stone,x,-.56,z,.52,1.91,.53);
+     box(mill,plank,x,top/2,z,.28,top,.28);
+     for(let u of [-1,1])if(abs(z+u)<6.5){
+      spar(mill,plank,new V(x,top-1.48,z),new V(x,top-.23,z+1.37*u),.159)
+     }
+    }
+    box(mill,wood,0,4.23,z,8.11,.245,.23).rotation.z=.174
+   }
+   for(let s of [-1,1])box(mill,plank,s*3.47,4.1+.61*s,0,.21,.26,14.15);
+   box(mill,grey,0,4.45,0,8.36,.18,14.4).rotation.z=.174;
+   for(let j=0;j<=42;j++)box(mill,grey,0,4.561,j*.34-7.14,8.36,.052,.056).rotation.z=.174;
+   for(let [x,z,count] of [[-1.73,3.7,7],[.31,3.7,4],[1.86,-2.66,6]]){
+    box(mill,darkPost,x,-.38,z,1.57,1.43,4.86);
+    for(let j=0;j<count;j++){
+     const y=.42+.224*j;
+     box(mill,j%3?plank:wood,x,y,z,1.65,.18,5.12+.11*S(25*j));
+     for(let u of [-1,1])box(mill,wood,x,y+.113,z+1.72*u,1.62,.05,.108)
+    }
+   }
+  }
+  // Pasture rails, with a five-bar timber gate near the barn's approach.
+  function fence(start,end,steps,gate=false){
+   const r=rng(start),span=(end-start)/steps;
+   const post=(i,y)=>point(start+span*i,5.7+.19*S((start+span*i)*.17),y);
+   for(let i=0;i<=steps;i++){
+    let t=start+span*i;
+    if(t<a||t>=b)continue;
+    if(gate||t!==1120&&t!==1124){
+     const k=gate?.225:.143,v=post(i,.432);
+     box(p,wood,v.x,v.y,v.z,k,1.67+r()*.08,k).rotation.y=-at(t).yaw
+    }
+    if(i===steps)continue;
+    for(let y of (gate?[.22,.446,.66,.895,1.14]:[.48,.99])){
+     spar(p,gate?plank:wood,post(i,y),post(i+1,y),.083,gate?.099:.137)
+    }
+    if(gate){
+     spar(p,plank,post(i,.22),post(i+.5,1.14),.083,.11);
+     spar(p,plank,post(i+.5,1.14),post(i+1,.22),.083,.11);
+     for(let y of [.22,1.14])spar(p,blk,post(i,y),post(i+.17,y),.111,.082)
+    }
+   }
+  }
+  fence(1058,1120,20);fence(1120,1124,1,true);fence(1124,1145,7);
+  fence(1215,1255,12);
+  // Dry-stone wall. Short runs follow the grade with individual coping stones.
+  for(let [from,to] of [[1167,1185],[1191,1212]]){
+   for(let d=from;d<to;d+=3){
+    if(d<a||d>=b)continue;
+    const wall=t=>point(t,5.68+.19*C(t*.26),.19);
+    let v=wall(d),w=wall(d+3),len=v.distanceTo(w);
+    const course=clad(p,stone,0,0,0,.52,1.24,len+.066);
+    course.position.lerpVectors(v,w,.5);course.lookAt(w);
+    const r=rng(d);
+    for(let i=0;i<9;i++){
+     let q=clad(course,stone,0,.68,(i-4)*len/9,.52+.086*r(),.198+.127*r(),len/9-.014);
+     q.rotation.set((r()-.5)*.25,(r()-.5)*.3,(r()-.5)*.16)
+    }
+   }
+  }
+  // Red board-and-batten barn with sliding double doors and a loft opening.
+  if(a<=1156&&1156<b){
+   const barn=stand(1156,13.65,.19);
+   barn.rotation.y-=.4;
+   shade(1156,13.65,13.4,16);
+   gabled(barn,boards,8.2,11.4,4.27,.569);
+   clad(barn,stone,0,-.61,0,8.33,1.92,11.46);
+   const front=group(barn,0,0,5.74);
+   box(front,blk,0,1.31,.024,4.2,4.5,.07);
+   box(front,wood,0,3.661,.08,7.1,.197,.186);
    for(let s of [-1,1]){
-    box(barn,tin,s*2.17,4.45,0,5.07,.18,8.59).rotation.z=-s*.48;
-    box(barn,light,s*2.17,4.45,4.29,5.1,.18,.125).rotation.z=-s*.48;
-    box(barn,light,s*4.14,.33,3.84,.17,6.32,.14);
-    box(barn,light,s*4.39,3.256,0,.22,.205,8.65);
-    let win=group(barn,-side*4.21,1.47,s*1.89);win.rotation.y=-side*PI/2;
-    box(win,light,0,0,0,1.34,1.63,.09);box(win,blk,0,0,.056,1.18,1.48,.048);
-    box(win,light,0,0,.1,.067,1.51,.06);box(win,light,0,0,.106,1.18,.068,.06)
+    box(front,trim,s*4.06,1.72,.02,.184,5.11,.163);
+    box(front,trim,s*2.08,1.58,.09,.148,4.05,.163);
+    const door=group(front,s*(s<0?1.28:1.95),0,.21);
+    clad(door,boards,0,1.48,0,2.09,3.92,.145);
+    for(let y of [.32,3.28])box(door,plank,0,y,.102,2.09,.17,.085);
+    spar(door,plank,new V(-.94*s,.34,.11),new V(.94*s,3.22,.11),.092,.174);
+    for(let z of [-5.66,5.66])box(barn,trim,s*4.11,1.73,z,.16,5.12,.185);
    }
-   poly(barn,wall,[-4.28,3.4,3.79,4.28,3.4,3.79,0,5.58,3.79],[0,0,1,0,.5,1],[0,1,2]);
-   box(barn,blk,0,.38,3.891,3.82,4.6,.08);
-   for(let j=0;j<2;j++)box(barn,wood,(j-.5)*1.83,.38,3.952,1.77,4.55,.081);
-   box(barn,light,0,2.72,3.988,4.2,.13,.13);box(barn,light,0,3.49,3.875,8.34,.126,.12)
+   box(front,trim,0,4.228,.018,8.31,.138,.165);
+   box(front,trim,0,5.04,.04,1.61,1.2,.101);
+   box(front,blk,0,5.04,.104,1.37,1.051,.073);
+   for(let x of [-.48,-.24,0,.24,.48])box(front,wood,x,5.04,.145,.045,1.05,.061);
+   for(let z of [-4.1,-1.36,1.36,4.1]){
+    const window=group(barn,-4.115,2.75,z);window.rotation.y=-PI/2;
+    box(window,trim,0,0,0,1.42,.943,.12);
+    box(window,lampGlass,0,0,.073,1.29,.797,.099);
+    for(let x of [-.21,.21])box(window,trim,x,0,.13,.048,.795,.052)
+   }
+  }
+  // A separate slate-roofed croft, set obliquely to the road.
+  if(a<=1196&&1196<b){
+   const house=stand(1196,13.52,.27);
+   house.rotation.y+=.74;
+   shade(1196,13.52,14,14);
+   gabled(house,stone,6.34,9.04,5.56,.743);
+   for(let s of [-1,1]){
+    const z=4.14*s;
+    clad(house,stone,0,7.78,z,1.11,3.53,.72);
+    box(house,wood,0,9.28,z,1.19,.084,.79);
+    box(house,stone,0,9.53,z,1.28,.17,.93);
+    for(let u of [-.26,.26]){
+     tube(house,darkPost,[[u,9.56,z],[u,10.05,z]],.152,10);
+     tube(house,wood,[[u,9.96,z],[u,10.08,z]],.19,10)
+    }
+   }
+   function casement(parent,x,y){
+    box(parent,wood,x,y,.037,1.42,1.87,.102);
+    box(parent,trim,x,y,.095,1.28,1.74,.08);
+    box(parent,lampGlass,x,y,.141,1.14,1.58,.056);
+    box(parent,trim,x,y,.197,.052,1.59,.054);
+    for(let u of [-.26,.26])box(parent,trim,x,y+u,.198,1.15,.046,.057);
+    box(parent,trim,x,y-.92,.127,1.54,.112,.313)
+   }
+   const side=group(house,-3.17,0,0);side.rotation.y=-PI/2;
+   const front=group(house,0,0,4.52);
+   for(let y of [1.65,4.08]){
+    for(let x of [-2.78,2.78])casement(side,x,y);
+    for(let x of [-1.65,1.65])casement(front,x,y)
+   }
+   casement(side,0,4.08);
+   box(side,wood,0,.59,.075,1.52,3.86,.243);
+   box(side,blk,0,.56,.221,1.26,3.66,.146);
+   box(side,lampGlass,0,1.857,.301,.861,.782,.104);
+   for(let i=0;i<3;i++)clad(side,stone,0,-.42-.151*i,.61+.356*i,2.21,.877,.86);
+   for(let x of [-.89,.89])box(side,trim,x,.87,.945,.137,3.26,.131);
+   clad(side,slate,0,2.727,.693,2.42,.177,1.62).rotation.x=.269;
+   box(side,wood,0,2.432,1.413,2.47,.168,.129)
   }
   batch(p)
  }
@@ -800,17 +1103,20 @@ vec3 mist(vec3 color){
  float d=length(delta);
  float sf=pow(max(0.,dot(sun,normalize(delta))),7.);
  float f=1.-exp(-pow(.0087*d,1.6));
- vec3 fog=mix(vec3(.263,.34,.379),vec3(.82,.9,.94),sf*.8);
- vec3 rain=mix(color*(.72+.28*light),fog,f)+vec3(1.,.85,.62)*sf*.084*(.19+.81*f);
+ vec3 fog=mix(vec3(.228,.278,.307),vec3(.423,.486,.531),sf*.55);
+ float valley=smoothstep(-.06,.14,delta.y/max(d,.001));
+ fog*=1.-.32*valley*smoothstep(58.,128.,d);
+ vec3 rain=mix(color*(.72+.28*light),fog,f)+vec3(1.,.85,.62)*sf*.046*(.19+.81*f);
  if(clearing<=0.)return rain;
  // Long breaks in the cloud deck, and tree shadows that stay fixed to the hillside.
  vec2 p=wp.xz+vec2(.34,1.72)*wp.y;
  float gap=.46+.35*sin(p.x*.35+p.y*.144)+.23*sin(p.x*.1-p.y*.43)+.18*cos(p.y*1.04+p.x*.87);
  float direct=mix(.12+.92*smoothstep(.16,.80,gap),.93+.09*sin(p.y*.19),summit);
  vec3 lit=color*(vec3(.78,.83,.96)+vec3(.92,.45,.105)*direct);
- vec3 mistLight=mix(vec3(.21,.267,.33),vec3(.674,.342,.167),sf*.80);
+ vec3 mistLight=mix(vec3(.178,.214,.246),vec3(.647,.317,.159),sf*.73);
+ mistLight*=1.-.32*valley*smoothstep(60.,140.,d);
  float air=1.-exp(-pow(d*.0056,1.78));
- air=mix(air,1.,smoothstep(89.,154.,d))*(1.-.49*summit*smoothstep(.0,.08,delta.y/max(d,.01)));
+ air=mix(air,1.,smoothstep(105.,174.,d))*(1.-.49*summit*smoothstep(.0,.08,delta.y/max(d,.01)));
  lit=mix(lit,mistLight,air);
  lit+=vec3(1.,.59,.21)*sf*(.017+.09*air)*direct;
  return mix(rain,lit,clearing);
@@ -821,7 +1127,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  shared.storm={value:1};
  shared.breakMap={value:skyMap};shared.clearing={value:0};shared.summit={value:0};
  const rainSun=shared.sun.value.clone(),lateSun=new V(-.112,.127,-1).normalize();
- stage.fog=new T.FogExp2(0xb5c1c6,.0133);
+ stage.fog=new T.FogExp2(0x98a8b0,.0115);
  const hemi=new T.HemisphereLight(0xeaf5ff,0x9d8e71,1.67);stage.add(hemi);let sun=new T.DirectionalLight(0xfff1dc,1.45);sun.position.set(-5,8,3);stage.add(sun);
  const lateFog=new T.Color(0xc69b7a),fog0=stage.fog.color.clone(),lamp0=sun.color.clone(),goldLight=new T.Color(0xffc588);
  function program(v,f,extra={}){return new T.ShaderMaterial({uniforms:shared,vertexShader:v,fragmentShader:f,...extra})}
@@ -829,7 +1135,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  varying vec3 dir;
  void main(){dir=position;gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+position,1.);}
  `,`varying vec3 dir;
- uniform sampler2D grit,breakMap;uniform vec3 sun;uniform float time,clearing,summit;
+ uniform sampler2D grit,breakMap;uniform vec3 sun;uniform float time,clearing,summit,pos;
  float crest(float theta,float seed){
    vec2 p=vec2(theta*.28+seed,seed);
    vec4 folds=texture2D(grit,p);
@@ -871,8 +1177,51 @@ function makeWorld(treeMap,noise,reflection,skyMap){
    result=mix(farMist,result,smoothstep(-.037,.016,height));
    sky=mix(sky,result,clearing);
   }
+  // Rock spurs, high cirques and a nearer tree line are projected by
+  // compass bearing. Parallax increases towards the lower foothills.
+  if(d.y<.43){
+   float bearing=atan(d.x,-d.z);
+   float lift=smoothstep(370.,965.,pos);
+   float pass=smoothstep(2450.,2740.,pos)*(1.-smoothstep(2890.,3175.,pos));
+   float gap=mix(.38,1.,smoothstep(.03,.48,abs(bearing+.11)));
+   float sunGap=mix(1.,gap,clearing*(.72+.28*summit));
+   vec3 hazeColor=mix(vec3(.416,.501,.55),mix(vec3(.229,.292,.362),vec3(.685,.365,.207),pow(s,8.)*.84),clearing);
+   vec3 warm=mix(vec3(.61,.71,.79),vec3(1.,.53,.246),clearing);
+   for(int i=0;i<3;i++){
+    float j=float(i);
+    float t=bearing+cameraPosition.x*(.00026+.00021*j)+cameraPosition.z*(.00009-.00024*j)+j*1.17;
+    float a=t*1.51+.201*sin(t*3.8+1.1);
+    float ridge=.53+.26*sin(t*4.53)+.14*sin(t*9.27+.9)+.12*cos(t*16.6);
+    vec4 seam=texture2D(grit,vec2(a*.091,.227+j*.147));
+    vec4 stone=texture2D(grit,vec2(a*.414,.439+j*.116));
+    float fold=abs(seam.b-.57)+.35*abs(seam.a-.59)+.10*abs(stone.b-.33);
+    float profile=.044+.205*ridge+.075*fold+.013*(stone.a-.5)+.004*stone.g;
+    profile+=.006*abs(sin(24.7*a+seam.a*1.8))+.010*abs(stone.b-.48);
+    float scale=(.51+.49*lift+.42*pass)*sunGap*(1.-j*.297)*(1.-summit*.42);
+    float line=scale*profile;
+    if(i==2)line+=.008*abs(stone.r-stone.g);
+    float dist=line-d.y;
+    vec2 crinkle=vec2(.32*a-.48*dist,dist*.94+.13*a);
+    crinkle+=vec2(.023*fold,.011*seam.b);
+    vec4 flute=texture2D(grit,crinkle+vec2(.002*seam.a,.007*fold));
+    vec4 ledges=texture2D(grit,crinkle*vec2(4.8,2.3));
+    float shade=flute.b*.62+flute.a*.31+.33*ledges.a-.29*stone.b;
+    float scarp=smoothstep(.1,1.1,dFdx(dist)/max(.0001,length(dFdx(d))));
+    shade+=.135*(scarp-.56)*smoothstep(.052,.19,d.y)*(1.-smoothstep(.012,.099,dist));
+    float sunlit=smoothstep(.42,.77,shade+ridge*.12);
+    float snow=smoothstep(.146,.244,d.y+.143*(ledges.b-.56)+.065*(shade-.45))*(1.-smoothstep(.012,.097,dist));
+    vec3 rock=mix(vec3(.041,.062,.086),vec3(.094,.13,.156),shade)+warm*sunlit*(.07+.1*clearing);
+    rock+=warm*snow*(.16+.32*sunlit);
+    if(i==2)rock=mix(vec3(.021,.051,.048),vec3(.079,.101,.085),ledges.g*.38+sunlit*.62);
+    float fog=.31+.34*clearing*pow(s,10.)+.21*(1.-clearing)-.10*j;
+    rock=mix(rock,hazeColor,clamp(fog+smoothstep(.0,.21,dist)*.54+(1.-smoothstep(.014,.139,d.y))*.31,.12,.96));
+    float silhouette=smoothstep(-.0014,.0013,dist)*(1.-smoothstep(.38,.422,d.y));
+    sky=mix(sky,rock,silhouette);
+   }
+   sky=mix(sky,hazeColor,1.-smoothstep(-.125,.032,d.y));
+  }
   gl_FragColor=vec4(sky,1.);
- }`,{side:T.BackSide,depthWrite:false}));sky.frustumCulled=false;sky.renderOrder=-4;
+ }`,{side:T.BackSide,depthWrite:false}));sky.frustumCulled=false;sky.renderOrder=4;
  // Each 50 cm patch of road has an independent sequence of impacts. The
  // water normals and the airborne rebound share the same point in space/time.
  const rainEvent=`
@@ -1051,6 +1400,32 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   float joint=smoothstep(.967,.999,fract(p.y*1.85));
   base*=1.-span*(.19+joint*.29);
   base=mix(base,vec3(.061,.115,.141)+reflected*.39+gravel.b*.064,riv);
+  // Gradual changes from damp humus through straw, moss, scree and heather.
+  if(x>4.08){
+   float grove=smoothstep(178.,245.,p.y)*(1.-smoothstep(450.,543.,p.y));
+   float field=smoothstep(948.,1037.,p.y)*(1.-smoothstep(1231.,1320.,p.y));
+   float moor=smoothstep(2575.,2671.,p.y)*(1.-smoothstep(2919.,3015.,p.y));
+   float bank=smoothstep(1600.,1688.,p.y)*(1.-smoothstep(1816.,1884.,p.y));
+   float patches=smoothstep(.28,.79,.45*broad.b+.35*m.b+.3*n.b+.15*grain);
+   vec3 thatch=mix(vec3(.057,.083,.019),vec3(.215,.224,.055),patches);
+   float row=sin(.33*p.y+.63*p.x+.84*sin(.017*p.y)+.45*broad.b);
+   thatch*=1.+.092*row+.06*sin(row*7.)+.11*m.b;
+   vec3 heather=mix(vec3(.091,.059,.019),vec3(.134,.067,.075),patches);
+   heather=mix(heather,vec3(.112,.12,.039),smoothstep(.43,.74,m.b*.62+gravel.a*.53));
+   float lichen=smoothstep(.20,.41,1.-abs(normalize(vn).y)+.31*grain+.31*(m.b-.5));
+   float bush=smoothstep(.39,.72,.39*gravel.b+.37*n.b+.36*streak2);
+   heather*=.62+.47*bush+.28*m.b;
+   heather+=vec3(.064,.023,.031)*smoothstep(.72,.83,bush*m.b);
+   vec3 slope=normalize(vn);
+   float skylight=.72+.51*dot(slope,normalize(vec3(-.67,.59,.44)));
+   heather*=skylight;thatch*=skylight;
+   vec3 heath=mix(heather,vec3(.072,.077,.083)*(.24+gravel.b+grit2.b*.72)*skylight,lichen);
+   float flecks=.62+.57*grain+.37*n.b+.29*gravel.b+.1*m.g;
+   vec3 mat=mix(base,vec3(.215,.085,.023)*flecks,.58*grove);
+   mat=mix(mat,thatch*flecks,field+.74*bank);
+   mat=mix(mat,heath*flecks,moor);
+   base=mix(base,mat*mix(1.,shadow,.54),smoothstep(4.08,6.43,x+.62*grain));
+  }
   // Low spray over distant wheel ruts, drifting with the wind across the road.
   float spray=smoothstep(12.,34.,d)*(1.-smoothstep(51.,93.,d))*(1.-dirt);
   vec2 gust=vec2(p.x*.037-time*.039,p.y*.008+time*.006);
@@ -1155,7 +1530,8 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   vec4 col=texture2D(wood,tc,-.42);
   // Retain the ragged branch tips below the living crown. Only mask
   // the flat stem where the real trunk occupies the centre of the atlas.
-  if(col.a<.30)discard;
+  float farFade=smoothstep(109.,168.,length(cameraPosition-wp));
+  if(col.a<.30+.71*farFade)discard;
   if(level<stem.x&&abs(stem.y)<.059*(1.-.71*level)){
    bool needles=col.g>col.r*1.07;
    if(!needles&&level<stem.x-.05+abs(stem.y)*.57)discard;
@@ -1184,6 +1560,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  uniform sampler2D grit;
  varying vec3 N,kind;varying vec2 st;
  void main(){
+  if(length(wp-cameraPosition)>112.)discard;
   vec4 patch0=texture2D(grit,st*vec2(.66,.23));
   vec2 g=st+vec2(.034,.01)*(patch0.ba-.5);
   vec4 grain=texture2D(grit,g*vec2(3.48,.34));
@@ -1411,7 +1788,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  varying vec3 wp,shade;varying vec2 tc;varying float fade;
  void main(){
   vec4 base=instanceMatrix[3];
-  float id=instanceColor.r,l=instanceColor.g,seed=instanceColor.b;
+  float id=instanceColor.r,l=instanceColor.g,seed=fract(instanceColor.b);
   float d=length(base.xyz-cameraPosition);
   float y=position.y;
   fade=1.-smoothstep(38.,65.,d);
@@ -1423,7 +1800,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   wp=(instanceMatrix*vec4(v,1.)).xyz;
   wp.x+=.024*y*y*sin(time*2.7+base.x+base.z*.64);
   tc=(vec2(mod(id,4.),1.-floor(id*.25))+.004+uv*.992)/vec2(4.,2.);
-  shade=vec3(l*(.32+.75*smoothstep(.05,.92,y)),y,seed);
+  shade=vec3(l*(.32+.75*smoothstep(.05,.92,y)),y,instanceColor.b);
   gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
  }`,haze+`
  uniform sampler2D herbs;
@@ -1436,7 +1813,14 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   float sf=pow(max(.0,dot(normalize(wp-cameraPosition),sun)),5.);
   float scatter=sf*(.14+.82*clearing)*edge;
   vec3 albedo=mix(vec3(dot(alb,vec3(.24,.58,.18))),alb,.86);
-  albedo*=vec3(.72+.38*shade.z,1.,.89+.37*shade.z)*shade.x;
+  float swatch=floor(shade.z),seed=fract(shade.z);
+  if(swatch>.5){
+   vec3 gold=vec3(.326,.175,.049),bloom=vec3(.218,.067,.148),lush=vec3(.16,.238,.052);
+   vec3 dye=swatch>2.5?lush:swatch>1.5?bloom:gold;
+   float tips=smoothstep(.12,.82,shade.y+seed*.27);
+   albedo=mix(albedo,dye*(.31+5.4*dot(albedo,vec3(.25,.57,.18))),tips*.89);
+  }
+  albedo*=vec3(.72+.38*seed,1.,.89+.37*seed)*shade.x;
   float depth=.65+.35*smoothstep(.0,.77,shade.y);
   albedo*=depth*(vec3(1.)+vec3(1.3,.83,.29)*scatter);
   gl_FragColor=vec4(mist(albedo),1.);
@@ -1654,15 +2038,399 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  // Reuse staging buffers. Each matrix plus three shading parameters is
  // copied once into its own tile. No plant transforms run on the CPU at draw time.
  const litterBuffer=new Float32Array(700*19),strawBuffer=new Float32Array(1100*19),stemBuffer=new Float32Array(360*19),herbBuffer=new Float32Array(4000*19);
- const props=makeProps();
+ // Smooth transitions in metres. This relief is scenery only. The road,
+ // wheel samples, barriers and the old steel bridge retain their elevations.
+ function belt(d,a,b,w){return smooth((d-a)/w)*smooth((b-d)/w)}
+ function rockCut(d,x){return x<0?belt(d,700,968,50):belt(d,1420,1615,50)}
+ function pasture(d){return belt(d,948,1320,89)}
+ function moor(d){return belt(d,2575,3015,96)}
+ function crossing(d){return belt(d,1603,1884,66)}
+ function bay(d,x){return x<0?belt(d,1972,2351,39):belt(d,2338,2586,39)}
+ // Expand only the outside of the bend. Parameter-space coordinates
+ // stay shared between the bank, its submerged surface and tree anchoring.
+ function shoreX(d,x){
+  return x<=12?x:x+(x-12)*belt(d,2368,2560,48)*1.77
+ }
+ function waterEdge(d,x){
+  return x>0?34+4.3*S(.063*d)+1.9*C(.119*d)+.8*C(d*.21):24+6*S(.056*d)+2.5*S(.14*d)
+ }
+ function landform(d,x,tr=at(d)){
+  const normal=surface(d,x,tr),r=abs(x);
+  if(r<=5||d>=1884&&d<=1965)return normal;
+  const s=Math.sign(x),u=r-5,fade=smooth(u/3.4),z=tr.y;
+  const ridge=.45*S(d*.077+x*.11)+.22*C(.18*d-.39*x)+.14*S(.45*d+.53*x);
+  let y=normal;
+  // A shallow mossy hollow flanked by spruce, then an uneven elevated grove.
+  const hill=(.34+.13*S(.057*d+2*s))*Math.min(u,23)+ridge;
+  y=mix(y,z+hill,fade*belt(d,-39,330,90));
+  y=mix(y,z+ridge+.18*S(d*.048-s)*Math.min(23,u)+.9*S(x*.29+d*.06),fade*belt(d,182,532,78));
+  const yard=belt(d,455,704,72);
+  const logged=(s<0?.05:.18)+.08*C(.085*d+s);
+  y=mix(y,z-.16+u*logged+ridge*(s>0?1:.36),yard*fade);
+  // Valley-facing slope opposite each cut.
+  const drop=x>0?belt(d,698,982,86):belt(d,1395,1624,68);
+  y=mix(y,z+ridge-(.47+.13*S(d*.069))*Math.min(23,u),fade*drop);
+  const cut=rockCut(d,x);
+  y=mix(y,z-.21+Math.max(0,r-6.2)*.95-Math.max(0,r-21)*.79+ridge*1.24,cut*smooth(u/1.78));
+  const field=pasture(d);
+  const rolls=(s<0?.04+.135*S(.046*d):.041+.038*C(d*.074))*u;
+  y=mix(y,z-.18+rolls+ridge*(s<0?.82:.25)+smooth((r-17)/25)*(3.1*S(.038*d+.072*x)+1.4),fade*field);
+  const glen=crossing(d),flank=smooth((r-15-3*S(d*.043+s))/30);
+  y=mix(y,z+ridge*.74-2.3*smooth(u/13)+flank*(16+2.6*S(.082*d+1.5*s)+ridge*3.2),fade*glen);
+  // Carve a winding channel and the bowl of a tarn. The same water
+  // elevation is used on every tile, including around the outside of a bend.
+  const inlet=bay(d,x);
+  if(x>0&&d>2310&&d<2636)y=mix(y,Math.max(y,1.88),belt(d,2310,2636,27)*smooth(u/2.9));
+  if(inlet>0){
+   const lake=s>0,level=lake?1.48:-5.65;
+   const width=waterEdge(d,x);
+   const toe=(lake?3.4:5.9)+1.27*S(.103*d)+.73*C(.25*d);
+   const shore=smooth((r-width+3)/(lake?9:13));
+   const island=lake?4.1*smooth(1-abs(d-2468)/14)*smooth(1-abs(r-26+.18*(d-2468))/5.3):0;
+   const basin=level-1.8+ridge*.97+island+shore*(lake?7.7+3.3*S(d*.077)+ridge*3:7.6+ridge*3.6+3.2*C(d*.066));
+   y=mix(y,mix(z-.2,basin,smooth(u/toe)),inlet*smooth(u/1.4))
+  }
+  if(x>0)y=mix(y,z+ridge*1.84+Math.min(25,u)*(.32+.29*S(.041*d)),fade*belt(d,1965,2330,75));
+  else y=mix(y,z+ridge+Math.min(22,u)*(.51+.18*C(.062*d)),fade*belt(d,2342,2627,57));
+  // A treeless saddle. Two offset spurs frame the pass on the climb back out.
+  const hump=.5+.38*S(.035*d+1.76*s)+.15*C(.091*d+.8*s);
+  const teeth=smooth((u-5)/12)*Math.max(0,S(.08*d+s*.7+x*.027)+.4*C(x*.36-d*.14));
+  const spur=(hump*.87-.29)*Math.min(30,u)+ridge*(1.43+1.17*hump)+.73*S(.32*x-.054*d)+teeth*(1.8+1.6*ridge+.63*C(x*.63+d*.49));
+  y=mix(y,z+spur,fade*moor(d));
+  return y
+ }
+ function scenicPoint(d,x,h=0,t=at(d)){
+  const lateral=shoreX(d,x);
+  return new V(t.x+C(t.yaw)*lateral,landform(d,x,t)+h,t.z+S(t.yaw)*lateral)
+ }
+ // Wind breaks the reflections into short capillary ripples. All coordinates
+ // are fixed in the landscape, including the water line and the shallows.
+ const tarn=program(`
+ varying vec3 wp;
+ varying vec2 bed;
+ void main(){
+  wp=position;bed=uv;
+  gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+ }`,haze+`
+ varying vec2 bed;
+ uniform sampler2D grit,mirror;
+ uniform float time,storm;
+ uniform vec2 screen;
+ void main(){
+  if(bed.x<0.)discard;
+  vec3 V=normalize(wp-cameraPosition);
+  float lake=step(0.,wp.y);
+  vec2 uv=wp.xz+time*mix(vec2(.44,.53),vec2(.025,.064),lake);
+  vec4 a=texture2D(grit,uv*vec2(.033,.171)+time*.012);
+  vec4 b=texture2D(grit,uv*vec2(.083,.21)-time*.019);
+  vec4 c=texture2D(grit,wp.xz*.012);
+  vec2 slope=(a.ba+b.ab-1.)*(.08+.09*storm+.075*c.b);
+  vec3 N=normalize(vec3(slope.x,1.,slope.y));
+  vec3 R=reflect(V,N);
+  float f=pow(1.-max(0.,-dot(N,V)),4.);
+  vec2 uv2=gl_FragCoord.xy/screen;
+  vec2 offset=slope*vec2(.051,.19);
+  vec3 farSky=texture2D(mirror,clamp(uv2+offset,.007,.993)).rgb;
+  vec3 sky=mix(vec3(.27,.48,.56),vec3(.85,.62,.38),pow(max(0.,dot(sun,R)),12.)*clearing);
+  float depth=max(bed.x+.22*(b.b-.5),0.);
+  vec3 water=mix(vec3(.122,.132,.103),vec3(.016,.089,.102),smoothstep(.0,.72,depth));
+  water=mix(water,mix(sky,farSky,.54),.28+.64*f);
+  float foam=(1.-smoothstep(.04,.41,depth))*smoothstep(.39,.75,b.a+a.b*.34);
+  water+=vec3(.52,.66,.7)*foam*.32;
+  water+=vec3(1.,.68,.32)*pow(max(0.,dot(sun,R)),550.)*clearing*2.3;
+  gl_FragColor=vec4(mist(water),1.);
+ }`,{side:T.DoubleSide});
+ function lakeTile(chunk,a,b){
+  for(const [from,to,side,level] of [[1972,2351,-1,-5.65],[2338,2584,1,1.48]]){
+   if(a>=to||b<=from)continue;
+   const v=[],uv=[],ix=[],start=Math.max(from,a),end=Math.min(to,b);
+   for(let d=start;d<=end;d++){
+    const tr=at(d);
+    for(let i=0;i<xsBank.length;i++){
+     const x=xsBank[i]*side,k=v.length/3,n=xsBank.length;
+     const lateral=shoreX(d,x);
+     v.push(tr.x+C(tr.yaw)*lateral,level,tr.z+S(tr.yaw)*lateral);
+     uv.push(level-landform(d,x,tr),0);
+     if(i&&d>start)ix.push(k-n-1,k-n,k,k-n-1,k,k-1)
+    }
+   }
+   const sheet=poly(chunk,tarn,v,uv,ix);
+   sheet.layers.set(1)
+  }
+ }
+ function quarryViaduct(chunk,a,b){
+  const d=1747;
+  if(d<a||d>=b)return;
+  const pitch=17.8,R=7.4,spring=3.45,deck=12.05,D=3.1,end=pitch*3.5+2.1;
+  const vs=[],uvs=[],ids=[],types=[],rand=rng(73245);
+  function face(A,B,C,E,type,uv){
+   const k=vs.length/3;
+   vs.push(...A,...B,...C,...E);
+   if(uv)uvs.push(...uv);
+   else for(const p of [A,B,C,E])uvs.push(p[0],p[1]);
+   types.push(type,type,type,type);
+   ids.push(k,k+1,k+2,k,k+2,k+3);
+  }
+  function slab(x,X,y,Y,z,Z,kind){
+   for(const p of [z,Z])face([x,y,p],[X,y,p],[X,Y,p],[x,Y,p],kind);
+   for(const p of [x,X])face([p,y,z],[p,y,Z],[p,Y,Z],[p,Y,z],kind,[z,y,Z,y,Z,Y,z,Y]);
+   for(const p of [y,Y])face([x,p,z],[X,p,z],[X,p,Z],[x,p,Z],kind,[x,z,X,z,X,Z,x,Z]);
+  }
+  // The soffit, arch stones, piers and ironwork share one indexed mesh.
+  for(let i=-3;i<=3;i++){
+   const n=41,arc=(t,r,z)=>[i*pitch+r*C(t),spring+r*S(t),z];
+   for(let j=0;j<n;j++){
+    const t=PI*j/n,u=PI*(j+1)/n,key=j===20;
+    const A=arc(t,R,D),B=arc(u,R,D);
+    face(A,B,arc(u,R,-D),arc(t,R,-D),3,[t*R,D,u*R,D,u*R,-D,t*R,-D]);
+    for(const s of [-1,1]){
+     const z=D*s;
+     face(arc(t,R,z),arc(u,R,z),[B[0],deck,z],[A[0],deck,z],0);
+     const Z=z+s*(key?.34:.148+.041*rand()),r=R-(key?.18:.045),H=R+(key?1.01:.79+.035*rand());
+     const l=t+.001,h=u-.001,L=arc(l,r,Z),M=arc(h,r,Z),N=arc(h,H,Z),O=arc(l,H,Z);
+     // Slightly recessed radial joints and a deeper projecting keystone.
+     const x=j*.58,X=x+.58;
+     face(L,M,N,O,1,[x,0,X,0,X,.85,x,.85]);
+     face(L,M,arc(h,r,z),arc(l,r,z),1,[x,0,X,0,X,.18,x,.18]);
+     face(O,N,arc(h,H,z),arc(l,H,z),1,[x,.85,X,.85,X,.67,x,.67]);
+     for(const v of [l,h])face(arc(v,r,z),arc(v,r,Z),arc(v,H,Z),arc(v,H,z),1,[x,0,x+.16,0,x+.16,.85,x,.85]);
+    }
+   }
+  }
+  for(let i=-4;i<4;i++){
+   const x=(i+.5)*pitch;
+   slab(i===-4?-end:x-1.5,i===3?end:x+1.5,-7,deck,-D,D,0);
+   slab(x-1.71,x+1.71,-7,.55,-D-.44,D+.44,2);
+   slab(x-1.56,x+1.56,spring-.28,spring+.04,-D-.47,D+.47,2);
+   for(const s of [-1,1]){
+    const z=s*(D+.14);
+    slab(x-1.17,x+1.17,.5,spring,z-.23,z+.23,0);
+    slab(x-.52,x+.52,spring,deck-.18,z-.17,z+.17,0);
+    slab(x-.61,x+.61,deck-.55,deck-.18,z-.26,z+.26,2);
+    if(i%3===0){
+     const w=x-.37,p=s*(D+.38);
+     slab(w-.075,w+.075,.56,deck-.48,p-.075,p+.075,4);
+     for(let y=.6;y<deck-.5;y+=2.12)slab(w-.102,w+.102,y,y+.083,p-.11,p+.11,4);
+    }
+   }
+  }
+  slab(-end,end,deck-.22,deck+.12,-D-.52,D+.52,2);
+  slab(-end,end,deck+.12,deck+.2,-D-.43,D+.43,2);
+  for(const s of [-1,1]){
+   const p=s*(D+.04);
+   slab(-end,end,deck+.2,deck+.79,p-.24,p+.24,0);
+   slab(-end,end,deck+.79,deck+.92,p-.32,p+.32,2);
+   for(let i=-32;i<=32;i++){
+    const x=i*2;
+    slab(x-.045,x+.045,deck+.92,deck+1.61,p-.045,p+.045,4);
+   }
+   for(const h of [1.2,1.56])slab(-end,end,deck+h,deck+h+.053,p-.031,p+.031,4);
+  }
+  const mat=program(`
+   attribute float stoneType;
+   varying vec2 st;
+   varying float kind;
+   varying vec3 wp,local;
+   void main(){
+    kind=stoneType;st=uv;local=position;
+    wp=(modelMatrix*vec4(position,1.)).xyz;
+    gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+   }`,haze+`
+   varying vec2 st;
+   varying float kind;
+   varying vec3 local;
+   uniform sampler2D grit;
+   float rockSeed(vec2 p){
+    vec3 q=fract(p.xyx*vec3(.123,.114,.0973));
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.z)*q.y);
+   }
+   void main(){
+    vec3 norm=normalize(cross(dFdx(wp),dFdy(wp)));
+    vec3 eye=normalize(cameraPosition-wp);
+    vec4 grain=texture2D(grit,st*.37);
+    vec4 patina=texture2D(grit,st*.058);
+    float runoff=texture2D(grit,st*vec2(.136,.009)).b;
+    float wear=grain.a-.5,rough=grain.g-.5;
+    bool rim=abs(kind-1.)<.25,cap=abs(kind-2.)<.25,vault=abs(kind-3.)<.25;
+    vec2 p=st+vec2(wear,grain.b-.5)*(rim?.015:.038)+rough*.024;
+    float height=rim?.85:cap?.32:vault?.386:.346;
+    float row=floor(p.y/height);
+    float salt=rockSeed(vec2(67.,row));
+    float width=rim?.58:cap?1.16:vault?.57:.56+.36*salt;
+    vec2 size=vec2(width,height);
+    vec2 grid=p/size+vec2(rim?0.:salt*5.,0.);
+    float stone=rockSeed(floor(grid));
+    vec2 edge=(.5-abs(fract(grid)-.5))*size;
+    float joint=min(edge.x,edge.y);
+    float aa=max(.002,max(fwidth(st.x),fwidth(st.y))*.54);
+    float mortar=(1.-smoothstep(.012-aa,.012+aa,joint))*(1.-smoothstep(.055,.185,aa));
+    float lip=(1.-smoothstep(.016-aa,.037+aa,joint))*(1.-smoothstep(.035,.11,aa));
+    float damp=smoothstep(.44,.76,runoff*.66+patina.b*.34+wear*.22);
+    vec3 rock=mix(vec3(.071,.079,.082),vec3(.165,.149,.122),stone);
+    rock*=1.+wear*.77+rough*.96+(grain.b-.5)*.56+(patina.b-.5)*.73+(grain.r-.5)*.24;
+    rock*=rim?1.36:cap?1.21:1.;
+    rock*=1.+lip*.21-mortar*.84;
+    rock*=1.-damp*.46;
+    float moss=smoothstep(.58,.78,runoff*.44+patina.b*.55+wear*.27+rough*.17+.09*mortar);
+    rock=mix(rock,vec3(.049,.061,.025)*(.8+grain.a),moss*.81);
+    float z=abs(local.z);
+    float shade=mix(.31,1.,smoothstep(.2,3.25,z));
+    if(vault)shade*=.65;
+    if(kind<.5){
+     float dx=mod(local.x+8.9,17.8)-8.9;
+     float dist=length(vec2(dx,local.y-3.45));
+     shade*=1.-.43*step(3.4,local.y)*(1.-smoothstep(8.16,8.65,dist));
+     shade*=1.-.46*smoothstep(11.21,11.88,local.y)*(1.-step(12.,local.y));
+    }
+    shade*=mix(.43,1.,smoothstep(-.38,1.68,local.y));
+    if(kind>3.5)rock=mix(vec3(.016,.019,.021),vec3(.123,.042,.016),smoothstep(.46,.78,patina.b+grain.b*.22+wear*.3));
+    float wet=pow(1.-clamp(dot(norm,eye),0.,1.),4.);
+    rock*=.84+.39*max(norm.y,0.)+.42*max(dot(norm,sun),0.);
+    rock+=vec3(.062,.077,.09)*wet*(.44+damp)*(1.-mortar);
+    gl_FragColor=vec4(mist(rock*shade),1.);
+   }`,{side:T.DoubleSide});
+  const bridge=poly(chunk,mat,vs,uvs,ids,{stoneType:types}),t=at(d);
+  bridge.position.set(t.x,t.y,t.z);bridge.rotation.y=-t.yaw+.08;
+  shelter(d,0,12,.29,0,.63);shelter(d,0,11,.56,1,.77);
+  for(const s of [-1,1])shelter(d,s*8.9,5,.76,0,1.4);
+ }
+ // Two road cuts. The fault and bedding coordinates deform the actual face,
+ // then carry through the shader so the dark joints follow the broken ledges.
+ const cragMat=program(`
+ attribute vec4 fault;
+ varying vec4 strata;
+ varying vec3 wp,stoneN;
+ varying vec2 rockUV;
+ void main(){
+  wp=position;stoneN=normal;rockUV=uv;strata=fault;
+  gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+ }`,haze+`
+ varying vec4 strata;varying vec3 stoneN;varying vec2 rockUV;
+ uniform sampler2D grit;
+ uniform float storm;
+ float cleft(float p,float width){
+  float aa=fwidth(p);
+  return (1.-smoothstep(width*.22,width+aa*.56,abs(fract(p)-.5)))*(1.-smoothstep(.058,.28,aa));
+ }
+ void main(){
+  vec3 normalF=normalize(cross(dFdx(wp),dFdy(wp)));
+  vec3 n=normalize(mix(normalize(stoneN),normalF,.32));
+  float sand=strata.w;
+  vec2 p=rockUV;
+  vec4 bank=texture2D(grit,p*vec2(.011,.016));
+  vec4 lens=texture2D(grit,p*vec2(.038,.104)+bank.ba*.008);
+  vec4 chip=texture2D(grit,p*.213);
+  vec4 dust=texture2D(grit,p*.76);
+  vec4 drip=texture2D(grit,p*vec2(.14,.011)+.003*lens.ba);
+  float rag=(lens.b-.5)*.13+(chip.b-.5)*.041+(dust.a-.5)*.021;
+  float bed=strata.x+rag;
+  float seam=strata.y+.69*rag;
+  float parting=cleft(bed,.033);
+  float cracks=cleft(seam,.019)*smoothstep(.18,.58,bank.b+.22*chip.a);
+  float flake=cleft(3.38*bed+.52*bank.b,.039)*smoothstep(.32,.61,lens.a);
+  float quartz=cleft(1.87*seam-.43*bed+.19*lens.b,.016)*smoothstep(.39,.62,bank.a);
+  float mineral=.34*bank.b+.29*lens.b+.23*chip.a+.14*dust.g;
+  float grain=.62*(chip.g-.5)+.62*(lens.r-.5)+.45*(dust.b-.5);
+  vec3 slate=mix(vec3(.034,.044,.052),vec3(.172,.178,.172),mineral);
+  vec3 bluff=mix(vec3(.099,.069,.049),vec3(.326,.276,.209),mineral);
+  vec3 stone=mix(slate,bluff,sand);
+  stone*=max(.24,.43+.77*mineral+grain+.35*fract(bed)+.21*bank.a);
+  stone+=vec3(.19,.177,.141)*(quartz+.41*smoothstep(.73,.83,.53*chip.g+.47*dust.r));
+  float seep=smoothstep(.39,.72,.67*drip.b+.21*drip.a+.22*bank.g);
+  stone*=1.-seep*(.38-.24*sand);
+  float moss=smoothstep(.68,.84,mineral+.22*n.y+.23*seep-.19*sand);
+  vec3 peat=mix(vec3(.023,.036,.012),vec3(.139,.154,.056),chip.b)*(.38+.78*lens.g+.62*dust.a);
+  stone=mix(stone,peat,moss);
+  float clefts=max(max(parting,cracks),.57*flake);
+  float ao=strata.z*(1.-.74*clefts);
+  n=normalize(n+.36*(lens.gar-.5)+.38*(chip.bga-.5)+.26*(dust.agb-.5));
+  vec3 ray=reflect(normalize(wp-cameraPosition),n);
+  float up=smoothstep(-.64,.89,n.y);
+  vec3 sky=mix(vec3(.30,.284,.25),vec3(1.1,1.15,1.24),up);
+  vec3 color=stone*(sky+(.19+.76*clearing)*max(0.,dot(sun,n)));
+  float wet=(.39+.61*storm)*(.27+.72*seep)*(1.-.93*moss)*(1.-.51*sand);
+  color+=wet*(vec3(.082,.096,.12)*smoothstep(-.18,.7,ray.y)+vec3(.26,.218,.17)*pow(max(0.,dot(ray,sun)),48.));
+  gl_FragColor=vec4(mist(color*ao),1.);
+ }`,{side:T.DoubleSide});
+ function addCrags(chunk,a,b){
+  const cold=b>700&&a<968;
+  if(!cold&&(a>=1615||b<=1420))return;
+  const side=cold?-1:1,lo=cold?700:1420,hi=cold?968:1615;
+  const start=Math.max(a,lo),end=Math.min(b,hi);
+  const n=48,m=(end-start)*3,stride=n+1;
+  const vs=[],uv=[],fault=[],indices=[],width=[];
+  const split=u=>1-smooth(abs(u-Math.floor(u)-.5)*5.7);
+  // Sample an extra column across both tile joins for matching normals.
+  for(let i=-1;i<=m+1;i++){
+   const d=start+i/3,tr=at(d),c=C(tr.yaw),s=S(tr.yaw),u=d-lo;
+   const f=smooth((d-lo)/50)*smooth((hi-d)/50);
+   const H=(cold?15:12.8)+2.24*S(.13*d)+2.1*C(.063*d)+1.23*S(.49*d)+.57*S(.97*d)+.23*C(2.57*d);
+   const toe=7.35+1.32*S(.105*d)+.77*C(.32*d)+.56*S(.74*d);
+   for(let j=0;j<=n;j++){
+    const k=vs.length/3,v=j/n;
+    const h=-2.3+f*(H+2.3)*(v-smooth((v-.88)/.12)*.59);
+    const bed=(cold?.41:.57)*h+u*(cold?.167:-.065)+.48*S(.095*d+.093*h)+.22*C(.46*h-.13*u)+.06*C(1.81*h+.63*d);
+    const joint=(cold?.23:.15)*u+(cold?-.076:.042)*h+.24*S(.176*d+.27*h)+.16*C(.5*d-.27*h)+.035*C(1.4*d+.71*h);
+    const dent=split(joint),ledge=split(bed);
+    const rough=.19*S(1.8*d+1.02*h)+.128*C(2.37*d-1.53*h)+.097*S(5.7*d+3.1*h)+.066*C(4.67*d-6.1*h);
+    const lip=(.75+.26*S(.71*d-.36*h))*dent;
+    let x=toe+(cold?.155:.312)*h+rough+(.52*C(.64*d-.31*h)+.49*S(.47*d+.74*h));
+    x+=cold?1.23*lip+.38*ledge-.36*C(joint*TAU):.76*lip+.47*ledge-.47*S(bed*TAU);
+    x+=11.2*smooth((v-.78)/.22);
+    x=5.57+.5*(x-5.57+Math.sqrt((x-5.57)**2+.14));
+    width.push(x);
+    vs.push(tr.x+side*c*x,tr.y+h,tr.z+side*s*x);
+    uv.push(u+.26*x,h+.31*x);
+    const foot=.38+.62*smooth((h+.28)/2.6);
+    fault.push(bed,joint,foot*(1-.47*dent)*(1-.34*ledge),cold?0:1);
+    if(j&&i>=0){
+     const l=k-stride;
+     if(cold)indices.push(l-1,k-1,k,l-1,k,l);
+     else indices.push(l-1,k,k-1,l-1,l,k)
+    }
+    if(j===7&&i>=0&&i<m&&i%6===0)shelter(d,side*x,3.15,.47*f,0,1.19)
+   }
+  }
+  for(let i=1;i<=m+1;i++)for(let j=1;j<n;j++){
+   const k=i*stride+j;
+   const neighbors=(width[k-1]+width[k+1]+width[k-stride]+width[k+stride])*.25;
+   fault[k*4+2]*=1-.58*clamp((width[k]-neighbors)*2.13)
+  }
+  const face=poly(chunk,cragMat,vs,uv,indices,{fault});
+  face.geometry.setDrawRange(n*6,m*n*6);
+  // Local fans of fallen shale below the gullies. The slabs get smaller
+  // and lie flatter as they spread away from the foot of the cut.
+  const rand=rng(81454+a),obj=new T.Object3D(),tint=new T.Color();
+  const scree=new T.InstancedMesh(schist[1],rockMat,96);
+  let count=0;
+  for(let d=start+4+rand()*5;d<end;d+=7+rand()*8){
+   const amount=5+Math.floor(rand()*7),axis=rand()-.5;
+   for(let i=0;i<amount;i++){
+    const t=d+(rand()-.5)*6,w=i/amount;
+    const r=(.41+rand()*.48)*(1-.9*w);
+    const x=side*(5.58+1.94*r+rand()*.36);
+    obj.position.copy(scenicPoint(t,x,.06*r));
+    obj.rotation.set(.32*rand()-.16,-at(t).yaw+axis+.46*rand(),side*(.16+.46*rand()),'YXZ');
+    obj.scale.set(.89*r,(.38+rand()*.48)*r,1.18*r);obj.updateMatrix();
+    scree.setMatrixAt(count,obj.matrix);
+    scree.setColorAt(count++,tint.setRGB(rand(),(cold?.04:.49)+rand()*.42,rand()));
+    shelter(t,x,r*1.76,.57,0,1.26)
+   }
+  }
+  if(count){scree.count=count;scree.layers.set(1);chunk.add(scree)}
+ }
+ const xsBank=[5,5.5,6,6.5,7,8,9,10,11,13,15,17,20,23,26,29,32,35,38,41,44,46];
+ const edgeRow=[...xsBank.slice().reverse().map(v=>-v),-4.6,-4,-3.6,-3,-2.3,-1.6,-.8,0,.8,1.6,2.3,3,3.6,4,4.6,...xsBank];
+ const props=makeProps(scenicPoint,landform);
  for(let a=-64;a<LENGTH+220;a+=64){
   const b=a+64,chunk=group(stage);
-  let vs=[],uv=[],ids=[],xs=[-46,-32,-24,-18,-15,-13,-11,-10,-9,-8,-7,-6,-5,-4.6,-4,-3.6,-3,-2.3,-1.6,-.8,0,.8,1.6,2.3,3,3.6,4,4.6,5,6,7,8,9,10,11,13,15,18,24,32,46];
+  let vs=[],uv=[],ids=[],xs=edgeRow;
   for(let d=a;d<=b;d++){
    let tr=at(d);
    xs.forEach((x,j)=>{
     let k=vs.length/3,n=xs.length;
-    vs.push(...point(d,x,0,tr).toArray());uv.push(x,d);
+    vs.push(...scenicPoint(d,x,0,tr).toArray());uv.push(x,d);
     if(j&&d>a&&(x<=-4||x>4))ids.push(k-n-1,k-n,k,k-n-1,k,k-1)
    });
   }
@@ -1693,20 +2461,59 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     buffer.set(transform.matrix.elements,i*19);
     buffer[19*i+16]=id;buffer[19*i+17]=l;buffer[19*i+18]=k
    }
+   // Reserve sight lines for buildings, log landings and the railway.
    function keepOpen(d,x){
-    return (d>1884&&d<1964&&abs(x)<31)||
-     abs(x)<17&&[585,1156,1196,2156,2528].some((b,i)=>abs(b-d)<10&&x*[-1,1,1,-1,1][i]>0)
+    const r=abs(x);
+    return d>1884&&d<1964&&r<31 ||
+      x<0&&d>535&&d<641&&r<24 || x>0&&d>1046&&d<1266&&r<26 ||
+      crossing(d)>.43&&r<23 || rockCut(d,x)>.12&&r<16 ||
+      x<0&&abs(d-365)<10&&r<9 || x>0&&abs(d-670)<10&&r<9
    }
    function tree(d,x,h,id,young=false){
     if(keepOpen(d,x))return;
-    // Keep stems out of the existing timber stacks.
-    if(abs(x)<8.63&&[[361,-1],[666,1],[912,-1],[1492,-1],[2324,-1],[2968,1]].some(([m,z])=>x*z>0&&abs(d-m-4.5)<9.1))x=Math.sign(x)*(abs(x)+3.63);
-    const open=smooth((d-2880)/226);
-    const pocket=Math.max(smooth(1-abs(d-2040)/120),smooth(1-abs(d-2340)/122),smooth(1-abs(d-2660)/135));
-    const far=abs(x)>18,deep=abs(x)>10;
-    if(open>.15&&random()<open*(far?.83:1.06))return;
-    h*=(1-.66*pocket*smooth((random()-.02)/.57))*(1-.86*open);
-    if(h<.43)return;
+    const far=abs(x)>18,deep=abs(x)>10,side=Math.sign(x);
+    const lake=bay(d,x),field=pasture(d),yard=belt(d,440,702,92);
+    const wood=belt(d,175,508,87),blue=belt(d,-80,255,86);
+    const glen=crossing(d),heath=moor(d),ridge=smooth((d-2870)/203);
+    const lip=x>0?belt(d,708,973,63):belt(d,1392,1630,53);
+    const patch=.46+.33*S(.068*d+side*.9)+.25*C(.107*d-.14*x)+.14*S(x*.51+.34*d);
+    const grove=smooth((patch-.49)*2.1);
+    const shore=waterEdge(d,x)+1.42;
+    if(lake>0&&(landform(d,x)<(x>0?1.63:-5.5)||abs(x)<shore&&random()<lake&&!(x>21&&abs(d-2468)<11)))return;
+    // Wooded slopes are broken up in large pockets. Small groups are
+    // retained in the lee of tors, and in hedgerows above the pasture.
+    let density=1;
+    density*=1-field*(far?.96-.43*grove:.999-.045*grove);
+    density*=1-yard*(x>0?.80-grove*.48:.91-grove*.15);
+    density*=1-heath*(far?.985-grove*.23:1-.052*grove);
+    density*=1-lip*(far?.77:.94-.19*grove);
+    density*=1-glen*(.78-.57*grove);
+    density*=1-ridge*(far?.86:1);
+    density*=1-wood*(.52-.35*grove);
+    density*=1-belt(d,1940,2370,82)*(x<0?.2:.62-.53*grove);
+    if(random()>density&&!(young&&lake>.35&&far))return;
+    let red=1,green=1,blueTint=1;
+    if(!young){
+     if(random()<blue*.97){
+      id=random()<.63?2:random()<.43?0:1;h=R(14,27)+grove*5;
+      red=.79;blueTint=1.19
+     }else if(random()<wood*.97){
+      id=random()<.53+.27*S(.071*d+side)?6:random()<.84?7:5;
+      h=R(6.6,13.8)+(far?2.1:0);
+      red=R(1.04,1.73);green=R(.76,1.31);blueTint=.79
+     }else if(random()<field){
+      id=random()<.79?5:6;h=R(5.4,12.7);green=1.16
+     }else if(lake>.4||heath>.52){
+      id=random()<.72?3:random()<.65?1:7;
+      h=R(4.2,11.2)*(.58+grove*.58)
+     }else if(d>1970&&d<2400&&x>0&&random()<.72){
+      id=random()<.61?7:6;h=R(6.2,14);red=1.27;green=1.16
+     }else if(d>2320&&d<2610&&x<0){
+      id=random()<.76?3:0;h=R(8.5,19.2);red=1.52;green=1.28
+     }
+    }
+    h*=(1-.62*lip)*(1-.62*ridge)*(1-.28*yard)*(1-.43*glen)*(1-.41*heath);
+    if(h<.64)return;
     const q=bed(d,x,sample),flip=random()<.5;
     q.y-=Math.min(.24,.015*h);
     const silver=id===6||id===7,decid=id>=5;
@@ -1733,7 +2540,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     for(let j=0;j<4;j++){
      const e=j===1||j===2?1:0,y=j>=2?1:0;
      positions.push(q.x,q.y,q.z);corners.push(w*(e-.5),y*h,y);
-     colors.push(l*m*(silver?.84:1),l,l*t);leans.push(lx,lz,base);
+     colors.push(l*m*(silver?.94:1)*red,l*green,l*t*blueTint);leans.push(lx,lz,base);
      coords.push((id%4+.001+.998*(flip?1-e:e))/4,(2-Math.floor(id/4)+.001+y*.998)/3);
     }
     indices.push(k,k+1,k+2,k,k+2,k+3)
@@ -1741,20 +2548,32 @@ function makeWorld(treeMap,noise,reflection,skyMap){
    function herb(d,x,h,id,arms,l){
     if(h<.04||d>1884&&d<1964)return;
     const q=bed(d,x,sample);
+    const field=pasture(d),heath=moor(d),yard=belt(d,456,701,72);
+    const grove=belt(d,173,514,96),ledge=rockCut(d,x),glen=crossing(d),water=bay(d,x);
+    const nearShore=water>0&&q.y<(x>0?2.08:-5.03);
+    if(nearShore&&q.y<(x>0?1.30:-5.82))return;
+    let color=0;
+    const bloom=.47+.24*S(.22*d+.4*x)+.26*C(.35*d+x)+.23*S(x*1.89+d*.07);
+    h*=(1-.63*ledge)*(1-.50*glen)*(1-.45*field)*(1-.25*heath)*(1-.39*water);
+    if(nearShore){id=1;h=R(.62,1.26);color=1}
+    else if(random()<heath*clamp(.41+bloom)){
+     color=bloom>.71?2:1;
+     if(id>=2){id=random()>.37?4:7;h=Math.min(1.1,h)}
+    }else if(random()<field+.72*glen){color=3;if(id>1)h*=.55}
+    else if(random()<.71*grove+.78*yard){color=1}
     q.y-=.016+Math.min(.076,h*.047);
     const angle=R(0,TAU),w=id<2?R(1.42,2.14):id<4?R(.63,1.03):R(.87,1.48);
     for(let i=0;i<arms;i++){
      transform.position.copy(q);
      transform.rotation.set(R(-.23,.28),angle+i*2.39,R(-.24,.24),'YXZ');
      transform.scale.set(h*w*R(.72,1.14)*(random()>.5?1:-1),h*R(.76,1.18),h);
-     record(herbBuffer,ng++,id,l*R(.71,1.25),random())
+     record(herbBuffer,ng++,id,l*R(.71,1.25),color+random())
     }
     shelter(d,x,.12+h*.87,id<2?.37:.54)
    }
    for(let side of [-1,1]){
     for(let i=0;i<122;i++){
-     const d=R(a,b),gap=openSide(d,side);
-     if(random()<gap*1.22)continue;
+     const d=R(a,b);
      let x=i<45?R(17.6,43):R(6.3,18.4);
      if(abs(d-16)<29||abs(d-LENGTH)<37)x=Math.max(9.8,x);
      const grove=.51+.28*S(d*.037+side)+.24*S(.146*d+x*.41);
@@ -1764,7 +2583,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     }
     for(let i=0;i<26;i++){
      const d=R(a,b),x=R(5.85,12);
-     if(random()<openSide(d,side)||abs(d-16)<29||d>2950)continue;
+     if(abs(d-16)<29||d>2950)continue;
      if(random()<.54+.23*S(.18*d)){
       tree(d,x*side,R(1.43,6.24),random()<.64?0:1,true);
       tree(d+R(-1.45,1.45),side*(x+R(.1,1.4)),R(.59,2.53),2,true)
@@ -1798,6 +2617,33 @@ function makeWorld(treeMap,noise,reflection,skyMap){
      herb(d,x*side,h,type,3,R(.45,.79))
     }
    }
+   // Thin belts of young pines on the opposite bank. Use separate seed
+   // streams so the neighbouring forest isn't reshuffled as the shore bends.
+   if(a<2578&&b>1972){
+    const sap=rng(268427+a);
+    for(let j=0;j<156;j++){
+     const d=a+64*sap(),side=d<2343?-1:1;
+     if(bay(d,side)<.28)continue;
+     const edge=waterEdge(d,side);
+     const x=side*(edge+1.7+sap()*(45.9-edge-1.7));
+     const grove=.44+.33*S(d*.086)+.24*C(d*.22)+.17*S(.7*x);
+     if(sap()>.17+grove*.78)continue;
+     tree(d,x,(5+sap()*9)*(.6+.8*grove),sap()>.58?0:2,true)
+    }
+   }
+   // Distant broom and clumps of gorse. Budget per tile follows the
+   // exposed area where the usual high forest understory is absent.
+   if(a<3015&&b>2575||a<1880&&b>1610||a<1300&&b>965||a<645&&b>490){
+    const shrub=rng(334157+a*55);
+    for(let j=0;j<740&&ng<herbBuffer.length/19-3;j++){
+     const d=a+64*shrub(),x=(shrub()<.5?1:-1)*(8.5+31*shrub());
+     const mixHeath=moor(d),wall=crossing(d);
+     const growth=.4+.31*S(.25*x+d*.25)+.21*C(x*.47-.21*d)+.24*C(.078*d);
+     if(growth<.26||x>0&&d>1048&&d<1231&&x<22||x<0&&abs(d-585)<16)continue;
+     const h=(.57+1.48*mixHeath+1.12*wall)*(.31+shrub()*.93)*growth;
+     herb(d,x,h,shrub()>.4?4:6,2,.78+shrub()*.59)
+    }
+   }
    let ns=0;
    for(let side of [-1,1]){
     for(let i=0;i<514;i++){
@@ -1810,6 +2656,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
      transform.position.copy(q);transform.rotation.set(0,R(0,TAU),0);
      transform.scale.set(R(.17,.61),h,R(.22,.41));
      let gold=smooth(R(-.19,.44)+.35*S(.167*d+1.58*side)+.22*C(.077*d+side));
+     gold=mix(gold,.14,pasture(d));gold=mix(gold,.83,belt(d,234,670,106)+moor(d));
      record(strawBuffer,ns++,mix(.071,.31,gold)*l,mix(.118,.191,gold)*l,mix(.021,.069,gold)*l)
     }
    }
@@ -1853,7 +2700,8 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     const side=Math.sign(x),edge=abs(x);
     const tier=r<.103?0:r<.55?1:2;
     if(tier&&((abs(d-18)<32||abs(d-LENGTH)<38)&&edge<7.9))return;
-    if(tier&&edge<6.5&&openSide(d,side)>.22)return;
+    if(tier&&r>.23&&(pasture(d)>.36||crossing(d)>.28||belt(d,490,683,54)>.16))return;
+    if(tier&&edge<6.5&&bay(d,x)>.18)return;
     if(tier===2&&edge<6.4&&bends.some(q=>q.dir!==side&&d>q.start+11&&d<q.start+69))return;
     const sx=r*between(.77,1.09),sz=r*between(.93,1.42),sy=slab*r;
     if(edge<WIDTH+sx*1.06||tier===2&&edge<WIDTH+1.24+r*1.53)return;
@@ -1876,9 +2724,20 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     }
    }
    for(let side of [-1,1]){
+    if(b>2580&&a<3000){
+     for(let k=0;k<10;k++){
+      let d=between(a,b),x=between(10,37);
+      if(moor(d)<.36||landform(d,x*side)<rise(d)+1.6)continue;
+      const size=between(1.1,3.7);
+      for(let j=-2;j<=2;j++){
+       const r=size*(1-.31*abs(j))*between(.76,1.2);
+       block(d+j*size,side*(x+between(-1,1)),r,between(.66,1.52),.7+between(-.21,.21))
+      }
+     }
+    }
     for(let j=0;j<6;j++){
      const d=between(a,b),x=between(5.9,10.7),yaw=between(-.63,.63);
-     if(openSide(d,side)>.23||pick()<.2)continue;
+     if(rockCut(d,side)>.32||pick()<.25+.55*belt(d,152,460,74))continue;
      const scale=between(.63,1.62);
      // A common axis within each outcrop, then progressively smaller
      // detached pieces in the direction of the toe of the bank.
@@ -1913,6 +2772,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   }
 
   scatterGravel(rocks,a);
+  quarryViaduct(chunk,a,b);addCrags(chunk,a,b);lakeTile(chunk,a,b);
   props(chunk,a,b);parts.push({a,chunk,shrubs,rocks})
  }
  const surfaceWetness=road.wet;
@@ -1922,7 +2782,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   const k=clearing(d),valley=smooth((d-2925)/193);
   shared.clearing.value=k;shared.summit.value=valley;
   shared.sun.value.lerpVectors(rainSun,lateSun,smooth((d-1620)/292)).normalize();
-  stage.fog.density=.0133-.006*k;
+  stage.fog.density=.0115-.0044*k;
   stage.fog.color.lerpColors(fog0,lateFog,k);
   sun.position.set(-5+k*3,8-4*k,3-12*k);
   sun.color.lerpColors(lamp0,goldLight,k);
