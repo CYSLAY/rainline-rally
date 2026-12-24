@@ -22,7 +22,43 @@ export default async function split(html,outdir){
  }
  const texture=extract('trees','image/webp'),score=extract('score','audio/mpeg'),sky=extract('break','image/jpeg');
  const integrity='sha256-'+createHash('sha256').update(html,'utf8').digest('base64');
- let page=replaceOne(html,block,'const ASSETS={trees:"./trees.webp",score:"./score.mp3",break:"./break.jpg"};\n');
+ const files=new Map(),models={},maps={};
+ function publishAsset(key,data,extension){
+  const digest=createHash('sha256').update(data).digest('hex').slice(0,16);
+  const name=key+'-'+digest+'.'+extension;
+  files.set(name,data);
+  return './'+name
+ }
+ for(const key of ['cabin','pilot','trees','rocks']){
+  const data=Buffer.from(assets.models[key],'base64');
+  if(data.toString('base64')!==assets.models[key]||data.toString('ascii',0,4)!=='RLM1')throw Error('Invalid mesh '+key);
+  models[key]=publishAsset(key,data,'rlm')
+ }
+ for(const group of ['bark','rock','road'])for(const channel of ['Base','Normal','ARM']){
+  const key=group+channel,prefix='data:image/jpeg;base64,';
+  const data=Buffer.from(assets.maps[key].slice(prefix.length),'base64');
+  if(prefix+data.toString('base64')!==assets.maps[key]||data.readUInt16BE(0)!==0xffd8)throw Error('Invalid map '+key);
+  maps[key]=publishAsset(key,data,'jpg')
+ }
+ const urls={trees:'./trees.webp',score:'./score.mp3',break:'./break.jpg',maps,models};
+ let page=replaceOne(html,block,'const ASSETS='+JSON.stringify(urls)+';\n');
+ // Start mesh transfers alongside the image decodes, before the first frame.
+ page=replaceOne(page,/async function prepareSurfaces\(\)\{/g,
+  `const meshBytes=new Map();
+async function loadMeshes(){
+ await Promise.all(Object.entries(ASSETS.models).map(async ([key,url])=>{
+  const res=await fetch(url,{mode:'same-origin'});
+  if(!res.ok)throw Error('Mesh '+key+' '+res.status);
+  meshBytes.set(key,new Uint8Array(await res.arrayBuffer()))
+ }))
+}
+async function prepareSurfaces(){`);
+ page=replaceOne(page,/sky\.decode\(\),prepareSurfaces\(\)/g,'sky.decode(),prepareSurfaces(),loadMeshes()');
+ page=replaceOne(page,/  const source=atob\(raw\),bytes=[\s\S]*?const header=JSON\.parse\(source\.slice\(8,start\)\);/g,
+  `  const bytes=meshBytes.get(library),view=new DataView(bytes.buffer);
+  if(view.getUint32(0)!==0x524c4d31)throw Error('Invalid mesh '+library);
+  const start=8+view.getUint32(4,true);
+  const header=JSON.parse(new TextDecoder().decode(bytes.subarray(8,start)));`);
  // Change only the live CSP meta, not the serialized offline template.
  if(!page.includes("connect-src 'self'"))page=page.replace('connect-src https://api.github.com;',"connect-src 'self' https://api.github.com;");
  if(!page.includes("connect-src 'self'"))throw Error('Unsupported CSP');
@@ -57,6 +93,7 @@ export default async function split(html,outdir){
  };`);
  if(page.includes('gameScript.text')||page.includes('const ASSETS={"trees": "data:'))throw Error('Asset rewrite incomplete');
  await mkdir(outdir,{recursive:true});
+ await Promise.all([...files].map(([name,data])=>writeFile(join(outdir,name),data)));
  await Promise.all([writeFile(join(outdir,'trees.webp'),texture),writeFile(join(outdir,'score.mp3'),score),writeFile(join(outdir,'break.jpg'),sky)]);
  return page;
 }
