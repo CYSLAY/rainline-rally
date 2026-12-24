@@ -20,14 +20,15 @@ export default async function split(html,outdir){
   if(!data.length||prefix+data.toString('base64')!==assets[field])throw Error('Malformed inline '+field);
   return data;
  }
- const texture=extract('trees','image/webp'),score=extract('score','audio/mpeg');
+ const texture=extract('trees','image/webp'),score=extract('score','audio/mpeg'),sky=extract('break','image/jpeg');
  const integrity='sha256-'+createHash('sha256').update(html,'utf8').digest('base64');
- let page=replaceOne(html,block,'const ASSETS={trees:"./trees.webp",score:"./score.mp3"};\n');
+ let page=replaceOne(html,block,'const ASSETS={trees:"./trees.webp",score:"./score.mp3",break:"./break.jpg"};\n');
  // Change only the live CSP meta, not the serialized offline template.
  if(!page.includes("connect-src 'self'"))page=page.replace('connect-src https://api.github.com;',"connect-src 'self' https://api.github.com;");
  if(!page.includes("connect-src 'self'"))throw Error('Unsupported CSP');
  page=replaceOne(page,/<meta name="color-scheme"/,
   `<link rel="preload" as="image" href="./trees.webp" type="image/webp" fetchpriority="high">
+<link rel="preload" as="image" href="./break.jpg" type="image/jpeg">
 <meta name="color-scheme"`);
  page=replaceOne(page,/    const data=ASSETS\.score;[\s\S]*?this\.recording=await this\.c\.decodeAudioData\(bytes\.buffer\);/g,
   `    const response=await fetch(ASSETS.score,{mode:'same-origin'});
@@ -56,6 +57,6 @@ export default async function split(html,outdir){
  };`);
  if(page.includes('gameScript.text')||page.includes('const ASSETS={"trees": "data:'))throw Error('Asset rewrite incomplete');
  await mkdir(outdir,{recursive:true});
- await Promise.all([writeFile(join(outdir,'trees.webp'),texture),writeFile(join(outdir,'score.mp3'),score)]);
+ await Promise.all([writeFile(join(outdir,'trees.webp'),texture),writeFile(join(outdir,'score.mp3'),score),writeFile(join(outdir,'break.jpg'),sky)]);
  return page;
 }
