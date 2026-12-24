@@ -1094,7 +1094,12 @@ function makeRallyRoad(){
   loose:(d,x)=>value(d,x,detail,2)}
 }
 
+// A fixed coverage pattern only on subpixel detail. Preserve depth writes
+// where two opaque surfaces overlap, including in the reflected view.
 const haze=`
+float coverageNoise(){
+ return fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+}
 uniform vec3 sun;
 uniform float light, clearing, summit;
 varying vec3 wp;
@@ -1102,7 +1107,9 @@ vec3 mist(vec3 color){
  vec3 delta=wp-cameraPosition;
  float d=length(delta);
  float sf=pow(max(0.,dot(sun,normalize(delta))),7.);
- float f=1.-exp(-pow(.0087*d,1.6));
+ // Dense low mist close to the wet surface, then a thinner atmospheric
+ // column. Retain contrast on the far side of the valley in both weathers.
+ float f=1.-exp(-1.6*log(1.+pow(.00645*d,1.52)));
  vec3 fog=mix(vec3(.228,.278,.307),vec3(.423,.486,.531),sf*.55);
  float valley=smoothstep(-.06,.14,delta.y/max(d,.001));
  fog*=1.-.32*valley*smoothstep(58.,128.,d);
@@ -1115,10 +1122,10 @@ vec3 mist(vec3 color){
  vec3 lit=color*(vec3(.78,.83,.96)+vec3(.92,.45,.105)*direct);
  vec3 mistLight=mix(vec3(.178,.214,.246),vec3(.647,.317,.159),sf*.73);
  mistLight*=1.-.32*valley*smoothstep(60.,140.,d);
- float air=1.-exp(-pow(d*.0056,1.78));
- air=mix(air,1.,smoothstep(105.,174.,d))*(1.-.49*summit*smoothstep(.0,.08,delta.y/max(d,.01)));
+ float air=1.-exp(-1.43*log(1.+pow(d*.00475,1.61)));
+ air*=1.-.49*summit*smoothstep(.0,.08,delta.y/max(d,.01));
  lit=mix(lit,mistLight,air);
- lit+=vec3(1.,.59,.21)*sf*(.017+.09*air)*direct;
+ lit+=vec3(1.,.59,.21)*sf*(.017+.09*air)*mix(direct,.72,smoothstep(144.,365.,d));
  return mix(rain,lit,clearing);
 }
 `;
@@ -1309,16 +1316,16 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   // Stands on the middle-distance spurs break the silhouettes against the
   // next ridge. Keep all roots on the same triangle diagonal as the field.
   const timber=program(`
-  attribute vec3 tree;varying vec2 tc;varying vec3 tint;
+  attribute vec3 tree;varying vec2 tc;varying vec3 tint;varying float visibility;
   uniform vec3 sun;
   uniform float clearing;
   void main(){
    vec3 p=position,dir=p-cameraPosition;
    float dist=length(dir);
    vec2 side=normalize(vec2(-dir.z,dir.x));
-   float fade=1.-smoothstep(530.,1060.,dist);
+   visibility=1.-smoothstep(610.,1050.,dist);
    p.xz+=side*((uv.x-.5)*tree.x*.48);
-   p.y+=tree.x*(uv.y*fade-.159);
+   p.y+=tree.x*(uv.y-.159);
    tc=(vec2(tree.y,2.)+uv*.994+.003)/vec2(4.,3.);
    float low=1.-smoothstep(-28.,116.,p.y);
    float fog=1.-exp(-(.045+.21*low+dist*(.00050+.00034*(1.-clearing))));
@@ -1330,12 +1337,12 @@ function makeWorld(treeMap,noise,reflection,skyMap){
    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
   }`,`
   uniform sampler2D wood;
-  varying vec2 tc;varying vec3 tint;
+  varying vec2 tc;varying vec3 tint;varying float visibility;
   void main(){
    vec4 leaf=texture2D(wood,tc,-.72);
-   if(leaf.a<.27)discard;
-   gl_FragColor=vec4(tint*(.95+leaf.g*.58),1.);
-  }`,{side:T.DoubleSide});
+   if(leaf.a<.27||visibility<=0.)discard;
+   gl_FragColor=vec4(tint*(.95+leaf.g*.58),visibility);
+  }`,{side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:false});
   const pick=rng(58754);
   for(let strip=0;strip<n;strip+=48)for(let group=0;group<n;group+=48){
    const pos=[],uv=[],idx=[],trees=[];
@@ -1448,7 +1455,18 @@ function makeWorld(treeMap,noise,reflection,skyMap){
 
  const ground=program(`
  attribute vec4 trackData;varying vec3 bankData;varying vec4 track;varying vec2 loc; varying vec3 wp;varying vec3 vn;
- void main(){bankData=trackData.rgb;track=abs(uv.x)>4.01?vec4(0.):trackData;loc=uv;wp=position;vn=normal;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
+ attribute vec3 coarse;
+ void main(){
+  bankData=trackData.rgb;track=trackData;loc=uv;vn=normal;
+  #ifdef SLOPE
+   track=vec4(0.);
+   float blend=smoothstep(132.,228.,distance(cameraPosition,position));
+  #else
+   float blend=smoothstep(61.,104.,distance(cameraPosition,position));
+  #endif
+  wp=mix(position,coarse,blend);
+  gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+ }
  `,haze+rainEvent+`
  uniform sampler2D grit,mirror,woodland,aggregateMap,joints;varying vec3 bankData;varying vec4 track;
  uniform vec2 screen;
@@ -1478,6 +1496,17 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  void main(){
   vec3 delta=wp-cameraPosition;
   float d=length(delta);vec3 dir=normalize(delta);
+  // Broad, world-locked colour survives the transition to the distant
+  // topology. Avoid sampling tyre relief, reflections or strata per speck.
+  #ifdef SLOPE
+   float farMix=smoothstep(103.,188.,d);
+   float variation=texture2D(grit,wp.xz*.027).b;
+   vec3 distant=mix(vec3(.036,.048,.031),vec3(.104,.098,.067),variation);
+  #else
+   float farMix=smoothstep(58.,94.,d);
+   vec3 distant=vec3(.101,.083,.062);
+  #endif
+  if(farMix>=1.){gl_FragColor=vec4(mist(distant),1.);return;}
   vec2 p=loc;
   vec4 n=texture2D(grit,p*.18);
   vec4 m=texture2D(grit,p*vec2(.047,.019));
@@ -1653,7 +1682,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   vec2 gust=vec2(p.x*.037-time*.039,p.y*.008+time*.006);
   spray*=smoothstep(.19,.86,texture2D(grit,gust).b)*(.7+.3*tyre);
   base=mix(base,vec3(.47,.54,.58),.104*spray*storm);
-  gl_FragColor=vec4(mist(base),1.);
+  gl_FragColor=vec4(mist(mix(base,distant,farMix)),1.);
  }`,{side:T.DoubleSide});
  const slopeMat=program(ground.vertexShader,ground.fragmentShader,{side:T.DoubleSide,defines:{SLOPE:1}});
  // A single sliding band of point sprites above the roadway, excluded from
@@ -1743,10 +1772,11 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   float a=shift.z;
   wp=position+vec3(side.x*shift.x,shift.y,side.y*shift.x);
   wp.xz+=lean.xy*a;
-  // Thin whole crowns into the fog with their bases still anchored.
-  wp.y-=shift.y*smoothstep(114.,166.,length(eye));
+  // The canopy stays rooted and full size. Restore its photographic
+  // stem as the close, modelled trunk falls below a pixel in width.
+  float trunk=1.-smoothstep(46.,82.,length(eye));
   wp.x+=sin(position.z*.345+time*1.37+shift.y*.31)*shift.y*.0036*a;
-  tc=uv;vColor=tint;level=a;stem=vec2(lean.z,fract(4.*uv.x)-.5);
+  tc=uv;vColor=tint;level=a;stem=vec2(lean.z*trunk,fract(4.*uv.x)-.5);
   gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
  }`,haze+`
  uniform sampler2D wood;
@@ -1755,8 +1785,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   vec4 col=texture2D(wood,tc,-.42);
   // Retain the ragged branch tips below the living crown. Only mask
   // the flat stem where the real trunk occupies the centre of the atlas.
-  float farFade=smoothstep(143.,166.,length(cameraPosition-wp));
-  if(col.a<.30+.71*farFade)discard;
+  if(col.a<.30)discard;
   if(level<stem.x&&abs(stem.y)<.059*(1.-.71*level)){
    bool needles=col.g>col.r*1.07;
    if(!needles&&level<stem.x-.05+abs(stem.y)*.57)discard;
@@ -1772,9 +1801,11 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   gl_FragColor=vec4(mist(albedo),1.);
  }`,{side:T.DoubleSide});
  const bark=program(`
- varying vec3 wp,N;varying vec2 st;varying vec3 kind;
+ varying vec3 wp,N;varying vec2 st;varying vec3 kind;varying float fade;
  void main(){
   mat4 mat=modelMatrix*instanceMatrix;
+  fade=smoothstep(59.,96.,distance(mat[3].xyz,cameraPosition));
+  if(fade>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
   wp=(mat*vec4(position,1.)).xyz;
   vec3 s=vec3(length(mat[0].xyz),length(mat[1].xyz),length(mat[2].xyz));
   N=mat3(mat)*(normal/(s*s));
@@ -1783,9 +1814,9 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
  }`,haze+`
  uniform sampler2D grit;
- varying vec3 N,kind;varying vec2 st;
+ varying vec3 N,kind;varying vec2 st;varying float fade;
  void main(){
-  if(length(wp-cameraPosition)>125.)discard;
+  if(fade>0.&&coverageNoise()<fade)discard;
   vec4 patch0=texture2D(grit,st*vec2(.66,.23));
   vec2 g=st+vec2(.034,.01)*(patch0.ba-.5);
   vec4 grain=texture2D(grit,g*vec2(3.48,.34));
@@ -1839,7 +1870,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  // same mineral scale. Wind the strata through world space in metres.
  const rockMat=program(`
  varying vec3 wp,basisN,quarry;
- varying float crown;
+ varying float crown,fade;
  void main(){
   bool talus=instanceColor.y>1.;quarry=vec3(instanceColor.x,fract(instanceColor.y),instanceColor.z);
   vec3 p=position;
@@ -1849,9 +1880,10 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   p.y-=max(.0,position.y-.51)*quarry.z*.26;
   mat3 m=mat3(instanceMatrix);
   float dist=length(cameraPosition-instanceMatrix[3].xyz);
-  float fade=talus?smoothstep(90.,130.,dist):smoothstep(51.,68.,dist);
   float height=length(m[1]);
-  p.y-=1.91*fade;
+  float limit=talus?158.:mix(68.,136.,smoothstep(.18,1.,height));
+  fade=instanceColor.y>=2.?0.:smoothstep(limit*.58,limit,dist);
+  if(fade>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
   wp=instanceMatrix[3].xyz+m*p;
   basisN=m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
   crown=(wp.y-instanceMatrix[3].y)/height;
@@ -1860,7 +1892,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  uniform sampler2D grit;
  uniform float storm;
  varying vec3 basisN,quarry;
- varying float crown;
+ varying float crown,fade;
  vec4 granite(vec3 p,vec3 w){
   return texture2D(grit,p.yz)*w.x+texture2D(grit,p.zx)*w.y+texture2D(grit,p.xy)*w.z;
  }
@@ -1898,8 +1930,8 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   vec3 color=rock*mix(vec3(.32,.28,.248),vec3(1.02,1.08,1.18),top);
   color+=rock*clearing*max(0.,dot(sun,n))*.8;
   color+=dampness*(vec3(.084,.097,.116)*sky*(.18+.49*chip.b)+vec3(.26,.212,.147)*glare*(.14+.86*clearing));
-  gl_FragColor=vec4(mist(color*shade),1.);
- }`);
+  gl_FragColor=vec4(mist(color*shade),1.-fade);
+ }`,{transparent:true,depthWrite:true});
  const contactRock=program(`
  varying vec2 groundDisc;varying float fadeRock;
  void main(){
@@ -2017,6 +2049,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   float d=length(base.xyz-cameraPosition);
   float y=position.y;
   fade=1.-smoothstep(44.,79.,d);
+  if(fade<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   vec3 v=position;
   float arch=step(2.,id)*step(id,3.);
   v.z=(y*y*(.23+arch*.53)+abs(v.x)*(.24-.4*seed))*seed;
@@ -2032,7 +2065,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  varying vec3 shade;varying vec2 tc;varying float fade;
  void main(){
   vec4 a=texture2D(herbs,tc,-.39);
-  if(a.a<.27+.74*(1.-fade))discard;
+  if(a.a<.27||(fade<1.&&coverageNoise()>=fade))discard;
   vec3 alb=a.rgb/max(.66,pow(a.a,1.19));
   float edge=(1.-a.a)*.91+shade.y*.54;
   float sf=pow(max(.0,dot(normalize(wp-cameraPosition),sun)),5.);
@@ -2050,16 +2083,51 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   albedo*=depth*(vec3(1.)+vec3(1.3,.83,.29)*scatter);
   gl_FragColor=vec4(mist(albedo),1.);
  }`,{side:T.DoubleSide});
+ // Use the bounds of the actual roots, including on the opposite side of
+ // a hairpin. Only retire a batch after its last detail has faded away.
+ function nearField(o,range){
+  const box=new T.Box3();
+  if(o.isInstancedMesh){
+   const arr=o.instanceMatrix.array,pt=new V();
+   for(let i=0;i<o.count;i++)box.expandByPoint(pt.fromArray(arr,16*i+12));
+   // A sphere scaled by the height of a trunk grossly overestimates
+   // the reach of its branches. Fit the transformed boxes instead.
+   o.computeBoundingBox();
+   o.boundingSphere=o.boundingBox.getBoundingSphere(new T.Sphere());
+   o.boundingSphere.radius+=2;
+  }else box.setFromBufferAttribute(o.geometry.attributes.position);
+  details.push({o,box,limit:(range+2)**2})
+ }
  function plantBatch(parent,geo,mat,instances,count,detail){
+  if(!count)return;
+  // Split the expensive grass and branch meshes along their long axis.
+  // The smaller bounds also keep grass behind the camera out of the pass.
+  const axis=(i,k)=>instances[19*i+k];
+  let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+  for(let i=0;i<count;i++){
+   const x=axis(i,12),z=axis(i,14);
+   x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z)
+  }
+  const along=x1-x0>z1-z0,key=along?12:14,start=along?x0:z0;
+  const width=mat===grasses?16:24,bins=[];
+  for(let i=0;i<count;i++){
+   const j=Math.floor((axis(i,key)-start)/width);
+   (bins[j]??=[]).push(i)
+  }
+  for(const bin of bins)if(bin)plantStrip(parent,geo,mat,instances,bin,detail)
+ }
+ function plantStrip(parent,geo,mat,instances,bin,detail){
+  const count=bin.length;
   if(!count)return;
   const batch=new T.InstancedMesh(geo,mat,count);
   batch.instanceColor=new T.InstancedBufferAttribute(new Float32Array(count*3),3);
   for(let i=0;i<count;i++){
-   const offset=19*i;
+   const offset=19*bin[i];
    batch.instanceMatrix.array.set(instances.subarray(offset,offset+16),16*i);
    batch.instanceColor.setXYZ(i,instances[offset+16],instances[offset+17],instances[offset+18])
   }
   if(detail)batch.layers.set(1);
+  nearField(batch,mat===grasses?39:mat===blades?79:96);
   batch.renderOrder=detail?1:0;
   parent.add(batch)
  }
@@ -2091,7 +2159,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  attribute float lightness;varying vec3 wp,c;uniform float time;
  void main(){
   vec3 local=position;vec3 root=instanceMatrix[3].xyz;
-  local.y*=1.-smoothstep(17.,39.,length(root-cameraPosition));
+  local*=1.-smoothstep(17.,39.,length(root-cameraPosition));
   wp=(instanceMatrix*vec4(local,1.)).xyz;
   wp.x+=local.y*local.y*.037*cos(time*2.1+root.x*.98+root.z);
   c=instanceColor*lightness;
@@ -2139,6 +2207,30 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   ix[k++]=i-nx-1;ix[k++]=i;ix[k++]=i-1
  }
  const sharedIndices=new T.BufferAttribute(ix,1);
+ // Keep the road and both banks resident. Collapse surplus vertices onto
+ // the exact retained samples before changing indices. Keep every metre
+ // along the two road seams, the outer skirts and all tile boundaries.
+ const grids=new Map();
+ function continuousGrid(geo,width,rows,stepX,stepY,range,gap=0){
+  const pos=geo.attributes.position.array,target=new Float32Array(pos.length);
+  let low=grids.get(width);
+  if(!low){
+   const indices=[];
+   for(let j=0;j<rows-1;j+=stepY)for(let i=0;i<width-1;i+=stepX){
+    if(gap&&abs(i+stepX*.5-(width-1)/2)<gap)continue;
+    const k=j*width+i,n=k+stepY*width;
+    indices.push(k,k+stepX,n+stepX,k,n+stepX,n)
+   }
+   low=new T.Uint16BufferAttribute(indices,1);grids.set(width,low)
+  }
+  for(let j=0,k=0;j<rows;j++)for(let i=0;i<width;i++){
+   const q=3*(Math.round(j/stepY)*stepY*width+Math.round(i/stepX)*stepX);
+   target[k++]=pos[q];target[k++]=pos[q+1];target[k++]=pos[q+2]
+  }
+  geo.setAttribute('coarse',new T.BufferAttribute(target,3));
+  geo.computeBoundingBox();
+  surfaces.push({geo,box:geo.boundingBox,high:geo.index,low,limit:(range+3)**2})
+ }
  function roadTile(parent,a){
   const geo=new T.BufferGeometry(),vs=new Float32Array(perTile*3),coord=new Float32Array(perTile*2);
   const k0=(a-road.start)*4*nx;
@@ -2158,6 +2250,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   geo.setAttribute('uv',new T.BufferAttribute(coord,2));
   geo.setAttribute('trackData',new T.BufferAttribute(road.detail.subarray(k0*4,(k0+perTile)*4),4,true));
   geo.setIndex(sharedIndices);geo.computeVertexNormals();
+  continuousGrid(geo,nx,257,8,4,104);
   const lane=mesh(parent,geo,ground);lane.layers.set(1);lane.renderOrder=-1
  }
 
@@ -2256,10 +2349,10 @@ function makeWorld(treeMap,noise,reflection,skyMap){
    }
   }
   chips.count=count;chips.layers.set(1);chips.renderOrder=1;
-  if(count)rocks.add(chips)
+  if(count){nearField(chips,35);rocks.add(chips)}
  }
 
- const parts=[],ratios=[.46,.49,.40,.42,.54,.82,.62,.69];
+ const details=[],surfaces=[],ratios=[.46,.49,.40,.42,.54,.82,.62,.69];
  // Reuse staging buffers. Each matrix plus three shading parameters is
  // copied once into its own tile. No plant transforms run on the CPU at draw time.
  const litterBuffer=new Float32Array(700*19),strawBuffer=new Float32Array(1100*19),stemBuffer=new Float32Array(360*19),herbBuffer=new Float32Array(5350*19);
@@ -2734,7 +2827,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     shelter(t,x,r*1.76,.57,0,1.26)
    }
   }
-  if(count){scree.count=count;scree.layers.set(1);chunk.add(scree)}
+  if(count){scree.count=count;scree.layers.set(1);nearField(scree,136);chunk.add(scree)}
  }
  const xsBank=[5,5.5,...Array.from({length:41},(_,i)=>i+6)];
  const edgeRow=[...xsBank.slice().reverse().map(v=>-v),-4.6,-4,-3.6,-3,-2.3,-1.6,-.8,0,.8,1.6,2.3,3,3.6,4,4.6,...xsBank];
@@ -2802,7 +2895,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
    }
   }
  }
- const props=makeProps(scenicPoint,landform);
+ const props=makeProps(scenicPoint,landform),fixtures=group(stage);
  for(let a=-64;a<LENGTH+220;a+=64){
   const b=a+64,chunk=group(stage);
   let vs=[],uv=[],ids=[],xs=edgeRow;
@@ -2816,6 +2909,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   }
   let floor=poly(chunk,slopeMat,vs,uv,ids);floor.layers.set(1);floor.renderOrder=-1;
   floor.geometry.setAttribute('trackData',new T.BufferAttribute(new Uint8Array(4*vs.length/3),4,true));
+  continuousGrid(floor.geometry,xs.length,65,4,1,228,6);
   flankTile(chunk,a,b);
   bakeBank(a,xs,vs,floor.geometry.attributes.trackData.array);
   roadTile(chunk,a);
@@ -3067,7 +3161,13 @@ function makeWorld(treeMap,noise,reflection,skyMap){
    plantBatch(shrubs,rushGeo,grasses,strawBuffer,ns,true);
    if(indices.length){
     const crown=poly(trees,leaves,positions,coords,indices,{shift:corners,tint:colors,lean:leans});
-    crown.frustumCulled=false;crown.renderOrder=1
+    // The positions are roots. Enclose the full wind and yaw sweep,
+    // including crowns whose base is still outside the camera frustum.
+    crown.geometry.computeBoundingSphere();
+    let reach=0;
+    for(let i=0;i<corners.length;i+=3)reach=Math.max(reach,
+      Math.hypot(corners[i+1],abs(corners[i])+Math.hypot(leans[i],leans[i+1])+.004*corners[i+1]));
+    crown.geometry.boundingSphere.radius+=reach;crown.renderOrder=1
    }
    plantBatch(trees,stemGeo,bark,stemBuffer,nt,false);
    plantBatch(shrubs,tuftGeo,blades,herbBuffer,ng,true)
@@ -3093,7 +3193,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     o.rotation.set(axis*.56+R(-.18,.18),-at(d).yaw-axis+R(-.22,.22),s*R(.1,.47),'YXZ');
     o.scale.set(r*R(.54,1.),r*R(.65,1.34),r*R(.66,1.23));
     o.updateMatrix();pieces.setMatrixAt(j,o.matrix);
-    pieces.setColorAt(j,tone.setRGB(rand(),1.12+.69*rand(),rand()))
+    pieces.setColorAt(j,tone.setRGB(rand(),2.12+.69*rand(),rand()))
    }
    pieces.layers.set(1);chunk.add(pieces)
   }
@@ -3123,7 +3223,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
      chips.setColorAt(count++,tone.setRGB(random(),1+random(),random()));
     }
    }
-   if(count){chips.count=count;chips.layers.set(1);chunk.add(chips)}
+   if(count){chips.count=count;chips.layers.set(1);nearField(chips,158);chunk.add(chips)}
   }
   const rocks=group(chunk);
   {
@@ -3198,17 +3298,45 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     if(!batch.length)return;
     let o=new T.InstancedMesh(schist[i],rockMat,batch.length/2);
     for(let j=0;j<o.count;j++){o.setMatrixAt(j,batch[2*j]);o.setColorAt(j,batch[2*j+1])}
-    o.layers.set(1);rocks.add(o)
+    o.layers.set(1);nearField(o,i===0?68:136);rocks.add(o)
    });
    if(shadeIdx.length){
     const patch=poly(rocks,contactRock,shadePos,shadeUV,shadeIdx);
-    patch.layers.set(1);patch.renderOrder=2
+    patch.layers.set(1);patch.renderOrder=2;nearField(patch,64)
    }
   }
 
   scatterGravel(rocks,a);
   quarryViaduct(chunk,a,b);addCrags(chunk,a,b);lakeTile(chunk,a,b);
-  props(chunk,a,b);parts.push({a,chunk,shrubs,rocks})
+  props(fixtures,a,b)
+ }
+ // Permanent roadside assemblies share a small set of finishes across
+ // the entire stage. Submit each finish once, even on open straights.
+ batch(fixtures);
+ function trimEmpty(o){
+  for(let i=o.children.length-1;i>=0;i--){
+   const child=o.children[i];
+   if(child.isGroup){trimEmpty(child);if(!child.children.length)o.remove(child)}
+  }
+ }
+ trimEmpty(fixtures);
+ // Blend distant signs, roofs and cables into the very same air as the
+ // slope behind them. Keep the original close material response.
+ function fixtureFog(shader){
+  for(const key of ['sun','light','clearing','summit'])shader.uniforms[key]=shared[key];
+  shader.vertexShader='varying vec3 wp;\n'+shader.vertexShader.replace('#include <project_vertex>',
+    '#include <project_vertex>\nwp=(modelMatrix*vec4(transformed,1.)).xyz;');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <fog_pars_fragment>',
+    '#include <fog_pars_fragment>\n'+haze).replace('#include <fog_fragment>',`
+    vec3 objectColor=gl_FragColor.rgb;
+    #include <fog_fragment>
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,mist(objectColor),smoothstep(55.,153.,distance(cameraPosition,wp)));`)
+ }
+ fixtures.traverse(o=>{if(o.isMesh)o.material.onBeforeCompile=fixtureFog});
+ function rangeSq(box,eye){
+  const dx=Math.max(0,box.min.x-eye.x,eye.x-box.max.x);
+  const dz=Math.max(0,box.min.z-eye.z,eye.z-box.max.z);
+  return dx*dx+dz*dz
  }
  const surfaceWetness=road.wet;
  function update(d,time,w,h,q,car){
@@ -3217,22 +3345,24 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   const k=clearing(d),valley=smooth((d-2925)/193);
   shared.clearing.value=k;shared.summit.value=valley;
   shared.sun.value.lerpVectors(rainSun,lateSun,smooth((d-1620)/292)).normalize();
-  stage.fog.density=.0115-.0044*k;
+  stage.fog.density=.0074-.0022*k;
   stage.fog.color.lerpColors(fog0,lateFog,k);
   sun.position.set(-5+k*3,8-4*k,3-12*k);
   sun.color.lerpColors(lamp0,goldLight,k);
   sun.intensity=1.45+1.75*k;
   hemi.intensity=1.67+.34*k;
   rainBand(d);
-  const viewer=at(d);
+  const tr=at(d),x=car?.x||0;
+  const viewer={x:tr.x+C(tr.yaw)*x,z:tr.z+S(tr.yaw)*x};
   for(const stand of treeline){
    const sphere=stand.geometry.boundingSphere,dx=sphere.center.x-viewer.x,dz=sphere.center.z-viewer.z;
    stand.visible=dx*dx+dz*dz<(sphere.radius+1060)**2
   }
-  for(let p of parts){
-   p.chunk.visible=p.a>d-(p.a===1856?133:98)&&p.a<d+(q<.7?142:177);
-   p.shrubs.visible=p.a<d+(p.a>2496?84:67);p.rocks.visible=p.a<d+70;
-  }
+  // Resolution changes must never change the set of visible landmarks.
+  // The main and reflected cameras share the same horizontal footprint.
+  for(const {o,box,limit} of details)o.visible=rangeSq(box,viewer)<limit;
+  for(const {geo,box,limit,high,low} of surfaces)
+   geo.setIndex(rangeSq(box,viewer)<limit?high:low);
  }
  return {stage,update,surfaceWetness,shared,road};
 }
@@ -6283,6 +6413,15 @@ function makeGameView(renderer,trees,sky){
  rt.texture.generateMipmaps=true;
  rt.texture.minFilter=T.LinearMipmapLinearFilter;
  const world=makeWorld(texture(trees),nt,reflection.texture,texture(sky)),cab=makeCabin(nt,rt.texture);
+ // One tiny, offscreen pass uploads the terrain, landmarks, forest and
+ // material maps before the countdown, even beyond the first bend.
+ const survey=new T.OrthographicCamera(-4500,4500,4500,-4500,1,7400);
+ survey.position.set(400,4200,-1600);survey.up.set(0,0,-1);
+ survey.lookAt(400,0,-1600);survey.layers.enable(1);survey.layers.enable(2);
+ world.update(0,0,rt.width,rt.height,1);
+ renderer.setRenderTarget(reflection);renderer.clear();
+ renderer.setRenderTarget(rt);renderer.render(world.stage,survey);
+ renderer.setRenderTarget(null);
  const ex=new T.PerspectiveCamera(62,16/9,.085,7400),mirror=ex.clone(),full=new T.Scene(),quadCam=new T.OrthographicCamera(-1,1,1,-1,0,1);
  const glass=new GlassWater(),field=makeGlassField(renderer),wiper=buildWiper(cab.scene),rainAir=makeFallingRain(world.stage);
  const spray=makeTyreSpray(world,nt);
