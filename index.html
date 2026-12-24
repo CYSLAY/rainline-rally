@@ -1131,16 +1131,11 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  const hemi=new T.HemisphereLight(0xeaf5ff,0x9d8e71,1.67);stage.add(hemi);let sun=new T.DirectionalLight(0xfff1dc,1.45);sun.position.set(-5,8,3);stage.add(sun);
  const lateFog=new T.Color(0xc69b7a),fog0=stage.fog.color.clone(),lamp0=sun.color.clone(),goldLight=new T.Color(0xffc588);
  function program(v,f,extra={}){return new T.ShaderMaterial({uniforms:shared,vertexShader:v,fragmentShader:f,...extra})}
- const sky=mesh(stage,new T.SphereGeometry(278,32,16),program(`
+ const sky=mesh(stage,new T.SphereGeometry(6850,48,24),program(`
  varying vec3 dir;
  void main(){dir=position;gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+position,1.);}
  `,`varying vec3 dir;
- uniform sampler2D grit,breakMap;uniform vec3 sun;uniform float time,clearing,summit,pos;
- float crest(float theta,float seed){
-   vec2 p=vec2(theta*.28+seed,seed);
-   vec4 folds=texture2D(grit,p);
-   return .003+.013*sin(theta*9.1+seed*23.)+.021*folds.b+.009*folds.a+.002*folds.r;
- }
+ uniform sampler2D grit,breakMap;uniform vec3 sun;uniform float time,clearing,summit;
  void main(){
   vec3 d=normalize(dir);float n=max(0.,d.y);
   vec2 uv=d.xz/(n+.08)*.052+time*.00042;
@@ -1169,59 +1164,238 @@ function makeWorld(treeMap,noise,reflection,skyMap){
    float golden=pow(s,9.);
    vec3 farMist=mix(vec3(.21,.267,.33),vec3(.674,.342,.167),golden*.80);
    float height=d.y;
-   // Distant layers of the valley behind the tree line.
-   float ridge=crest(theta,.113);
-   float spur=crest(theta,.687)*.68;
-   result=mix(result,vec3(.082,.095,.143)+golden*vec3(.18,.082,.038),.84*(1.-smoothstep(ridge-.0015,ridge+.0015,height)));
-   result=mix(result,vec3(.031,.06,.092)+golden*vec3(.1,.052,.023),.78*(1.-smoothstep(spur-.002,spur+.001,height)));
    result=mix(farMist,result,smoothstep(-.037,.016,height));
    sky=mix(sky,result,clearing);
   }
-  // Rock spurs, high cirques and a nearer tree line are projected by
-  // compass bearing. Parallax increases towards the lower foothills.
-  if(d.y<.43){
-   float bearing=atan(d.x,-d.z);
-   float lift=smoothstep(370.,965.,pos);
-   float pass=smoothstep(2450.,2740.,pos)*(1.-smoothstep(2890.,3175.,pos));
-   float gap=mix(.38,1.,smoothstep(.03,.48,abs(bearing+.11)));
-   float sunGap=mix(1.,gap,clearing*(.72+.28*summit));
-   vec3 hazeColor=mix(vec3(.416,.501,.55),mix(vec3(.229,.292,.362),vec3(.685,.365,.207),pow(s,8.)*.84),clearing);
-   vec3 warm=mix(vec3(.61,.71,.79),vec3(1.,.53,.246),clearing);
-   for(int i=0;i<3;i++){
-    float j=float(i);
-    float t=bearing+cameraPosition.x*(.00026+.00021*j)+cameraPosition.z*(.00009-.00024*j)+j*1.17;
-    float a=t*1.51+.201*sin(t*3.8+1.1);
-    float ridge=.53+.26*sin(t*4.53)+.14*sin(t*9.27+.9)+.12*cos(t*16.6);
-    vec4 seam=texture2D(grit,vec2(a*.091,.227+j*.147));
-    vec4 stone=texture2D(grit,vec2(a*.414,.439+j*.116));
-    float fold=abs(seam.b-.57)+.35*abs(seam.a-.59)+.10*abs(stone.b-.33);
-    float profile=.044+.205*ridge+.075*fold+.013*(stone.a-.5)+.004*stone.g;
-    profile+=.006*abs(sin(24.7*a+seam.a*1.8))+.010*abs(stone.b-.48);
-    float scale=(.51+.49*lift+.42*pass)*sunGap*(1.-j*.297)*(1.-summit*.42);
-    float line=scale*profile;
-    if(i==2)line+=.008*abs(stone.r-stone.g);
-    float dist=line-d.y;
-    vec2 crinkle=vec2(.32*a-.48*dist,dist*.94+.13*a);
-    crinkle+=vec2(.023*fold,.011*seam.b);
-    vec4 flute=texture2D(grit,crinkle+vec2(.002*seam.a,.007*fold));
-    vec4 ledges=texture2D(grit,crinkle*vec2(4.8,2.3));
-    float shade=flute.b*.62+flute.a*.31+.33*ledges.a-.29*stone.b;
-    float scarp=smoothstep(.1,1.1,dFdx(dist)/max(.0001,length(dFdx(d))));
-    shade+=.135*(scarp-.56)*smoothstep(.052,.19,d.y)*(1.-smoothstep(.012,.099,dist));
-    float sunlit=smoothstep(.42,.77,shade+ridge*.12);
-    float snow=smoothstep(.146,.244,d.y+.143*(ledges.b-.56)+.065*(shade-.45))*(1.-smoothstep(.012,.097,dist));
-    vec3 rock=mix(vec3(.041,.062,.086),vec3(.094,.13,.156),shade)+warm*sunlit*(.07+.1*clearing);
-    rock+=warm*snow*(.16+.32*sunlit);
-    if(i==2)rock=mix(vec3(.021,.051,.048),vec3(.079,.101,.085),ledges.g*.38+sunlit*.62);
-    float fog=.31+.34*clearing*pow(s,10.)+.21*(1.-clearing)-.10*j;
-    rock=mix(rock,hazeColor,clamp(fog+smoothstep(.0,.21,dist)*.54+(1.-smoothstep(.014,.139,d.y))*.31,.12,.96));
-    float silhouette=smoothstep(-.0014,.0013,dist)*(1.-smoothstep(.38,.422,d.y));
-    sky=mix(sky,rock,silhouette);
-   }
-   sky=mix(sky,hazeColor,1.-smoothstep(-.125,.032,d.y));
-  }
+  sky=mix(vec3(.234,.291,.351),sky,smoothstep(-.15,.025,d.y));
   gl_FragColor=vec4(sky,1.);
  }`,{side:T.BackSide,depthWrite:false}));sky.frustumCulled=false;sky.renderOrder=4;
+ // A single fixed height field, shared by the main view and the puddle camera.
+ // Coordinates are metres east and north. Sample densely in the river valley
+ // and use wider cells towards the watershed. No view-dependent displacement.
+ const lattice=Float32Array.from({length:65536},rng(487621));
+ function relief(x,z){
+  const a=Math.floor(x),b=Math.floor(z),u=smooth(x-a),v=smooth(z-b);
+  const i=a&255,j=(a+1)&255,k=(b&255)*256,l=((b+1)&255)*256;
+  return mix(mix(lattice[k+i],lattice[k+j],u),mix(lattice[l+i],lattice[l+j],u),v)
+ }
+ const treeline=[];
+ function mountainRange(){
+  const mat=program(`
+  attribute vec4 terrain;
+  varying vec4 bed;
+  varying vec3 N,wp;
+  void main(){
+   wp=position;N=normal;bed=terrain;
+   gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+  }`,`
+  uniform sampler2D grit;
+  uniform float clearing,summit;
+  uniform vec3 sun;
+  varying vec3 N,wp;varying vec4 bed;
+  void main(){
+   vec3 eye=wp-cameraPosition;
+   float range=length(eye);
+   vec3 ray=eye/range;
+   float glare=pow(max(0.,dot(ray,sun)),8.);
+   vec3 normalF=normalize(cross(dFdx(wp),dFdy(wp)));
+   vec3 n=normalize(mix(normalize(N),normalF,.24));
+   vec2 uv=wp.xz+vec2(.36,-.57)*wp.y;
+   vec4 land=texture2D(grit,uv*.00032);
+   vec4 erosion=texture2D(grit,uv*.0013+.008*land.ba);
+   vec4 crags=texture2D(grit,vec2(dot(wp,vec3(.69,.21,.47)),wp.y*.82+.25*wp.z)*.0039+.011*erosion.ab);
+   vec4 needle=texture2D(grit,uv*.008);
+   float facets=.54*(erosion.b-.5)+.54*(crags.b-.5)+.32*(crags.a-.5)+.21*(needle.g-.5);
+   vec4 split=texture2D(grit,wp.xy*.0025+.0016*wp.z+vec2(.006*erosion.b,.008*land.b));
+   n=normalize(n+.43*(split.bag-.5)+.39*(crags.aba-.5));
+   float angle=clamp(n.y+facets*.32,0.,1.);
+   float flank=smoothstep(.14,.67,1.-angle+.39*erosion.a);
+   float cap=smoothstep(195.,306.,wp.y+75.*(land.b-.5)+facets*120.);
+   float snow=cap*smoothstep(.45,.87,angle+.47*facets-.25*flank+.068*bed.y);
+   snow*=.46+.46*cap;
+   float forest=(1.-smoothstep(48.,194.,wp.y))*smoothstep(.29,.63,angle+.11*erosion.b);
+   vec3 woods=mix(vec3(.013,.026,.027),vec3(.046,.066,.047),land.b*.64+needle.b*.36);
+   woods*=.34+.59*needle.a+.76*needle.g+.23*erosion.b;
+   vec3 granite=mix(vec3(.079,.089,.11),vec3(.197,.18,.15),.37*land.b+.63*erosion.b);
+   granite*=max(.17,.99+facets*1.77-.26*flank+.48*(split.b-.5));
+   vec3 diffuse=mix(granite,woods,forest*(1.-.72*flank));
+   diffuse=mix(diffuse,vec3(.54,.61,.67)*(.82+.31*facets),snow);
+   vec3 key=normalize(mix(vec3(-.87,.67,-.38),vec3(-.71,.43,-.54),clearing));
+   float light=max(0.,dot(n,key)+.25*facets);
+   float open=clamp(bed.x*(.68+.5*split.b),.1,1.);
+   float front=light*mix(.24,1.,bed.z);
+   vec3 ambient=mix(vec3(.54,.65,.83),vec3(.39,.49,.65),clearing);
+   vec3 beam=mix(vec3(.92,.94,.93),vec3(1.8,1.02,.43),clearing);
+   vec3 color=diffuse*(ambient*(.39+.61*open)+beam*front*(.68+.73*land.b));
+   // Low-lying moisture fills the gaps between successive spurs. High
+   // granite catches light above the inversion even when the valley is dark.
+   float floorMist=1.-smoothstep(-28.,116.,wp.y+30.*(land.b-.5));
+   float optical=range*(.00037+.00039*(1.-clearing))+.27*floorMist+.11*bed.w;
+   optical*=1.-.26*cap;
+   vec3 air=mix(vec3(.294,.367,.438),vec3(.225,.273,.359),clearing);
+   air+=floorMist*vec3(.042,.038,.031);
+   air=mix(air,mix(vec3(.463,.52,.56),vec3(.7,.38,.201),clearing),glare*.82);
+   color=mix(color,air,1.-exp(-optical));
+   color+=glare*clearing*vec3(1.,.48,.23)*(.08+.078*floorMist);
+   gl_FragColor=vec4(color,1.);
+  }`);
+  // Ranges enclosing the route. Use several lobes per massif and erode them
+  // together, so faces descending into the same ravine share a drainage line.
+  const peaks=[
+   [-1390,785,368,867,729],[-1190,2020,339,781,909],[-1190,2780,295,805,490],
+   [-802,3077,370,670,535],[-519,3360,455,630,706],[-261,3605,304,538,819],
+   [48,4050,315,485,765],[461,4220,156,566,716],[1015,4035,282,576,923],
+   [1333,3814,432,772,658],[1735,3636,411,713,946],[2280,3044,351,810,1020],
+   [1475,2790,146,503,449],[1947,2156,366,697,725],[2210,1665,488,864,736],
+   [1750,1032,293,597,887],[1740,400,246,748,884],[223,-760,225,814,570],
+   [-392,2030,142,435,588],[102,3006,98,295,410],[1150,2310,91,337,449],
+   [1130,1300,164,440,465],[-173,1512,101,373,362],[1143,3192,155,449,403]
+  ];
+  const path=[];
+  for(let d=-48;d<3460;d+=32){let p=at(d);path.push(p.x,-p.z)}
+  const n=384,w=n+1,size=w*w,heights=new Float32Array(size),masks=new Float32Array(size);
+  const east=[],north=[];
+  for(let i=0;i<w;i++){
+   const u=(i-192)/192;
+   east.push(354+1613*u+995*u*u*u);
+   north.push(1550+2336*u+1172*u*u*u)
+  }
+  for(let j=0,k=0;j<w;j++)for(let i=0;i<w;i++,k++){
+   const x=east[i],z=north[j];
+   let min=1e8;
+   for(let l=0;l<path.length;l+=2){
+    let a=x-path[l],b=z-path[l+1];min=Math.min(min,a*a+b*b)
+   }
+   const r=Math.sqrt(min);
+   const u=x+172*(relief(x*.0029,z*.0026)-.5)+42*(relief(z*.012,x*.014)-.5);
+   const v=z+149*(relief(z*.0027,x*.0029)-.5)+33*(relief(x*.014,z*.011)-.5);
+   let massif=0;
+   for(const p of peaks){
+    const a=(u-p[0])/p[3],b=(v-p[1])/p[4];
+    const rr=a*a+b*b+.3*a*b;
+    if(rr<1.16)massif=Math.max(massif,(1-Math.sqrt(rr*.94))*p[2])
+   }
+   let ridge=0,weight=1;
+   for(let freq=.00386,amp=1;freq<.099;freq*=2.08,amp*=.52){
+    const f=relief((u+.126*v)*freq,(v-.37*u)*freq);
+    const cut=1-abs(f*2-1);
+    ridge+=(cut-.59)*amp*weight;
+    weight=clamp(cut+.32)
+   }
+   const hills=12+39*relief(u*.0049,v*.0037)+38*ridge;
+   const border=smooth((r-64)/254);
+   const sunPass=1-.75*smooth((z-2550)/448)*smooth(1-abs(x-(551-.109*(z-2660)))/287);
+   let h=(hills+massif*(.87+.31*ridge))*sunPass;
+   heights[k]=mix(-36,h,border)-.02*r*(1-smooth(massif/140));
+   masks[k]=1-border;
+  }
+  // Bake occlusion and directional self-shadow in metres. Normals sample
+  // across patch boundaries. Only visible patches go to the GPU.
+  const flat=new Float32Array(4*size);
+  for(let j=0;j<w;j++)for(let i=0;i<w;i++){
+   const k=j*w+i,y=heights[k];
+   let shadow=-1,sky=0,concave=0;
+   for(const t of [1,2,4,7,12,20,33]){
+    const a=Math.max(0,i-t),b=Math.min(n,i+t),c=Math.min(n,j+t),d=Math.max(0,j-t);
+    const dx=Math.max(1,east[b]-east[a]),dz=Math.max(1,north[c]-north[d]);
+    let oc=(heights[j*w+a]+heights[j*w+b]-2*y)/dx+(heights[c*w+i]+heights[d*w+i]-2*y)/dz;
+    sky=Math.max(sky,oc);concave+=oc;
+    const z1=Math.min(n,Math.round(j+t*.64*(east[i]-east[a])/Math.max(1,north[c]-north[j])));
+    shadow=Math.max(shadow,(heights[z1*w+a]-y)/Math.max(1,east[i]-east[a]))
+   }
+   flat[k*4]=clamp(1-sky*.39);flat[k*4+1]=clamp(.5+concave*.16);
+   flat[k*4+2]=smooth((.67-shadow)/.29);flat[k*4+3]=masks[k]
+  }
+  // Stands on the middle-distance spurs break the silhouettes against the
+  // next ridge. Keep all roots on the same triangle diagonal as the field.
+  const timber=program(`
+  attribute vec3 tree;varying vec2 tc;varying vec3 tint;
+  uniform vec3 sun;
+  uniform float clearing;
+  void main(){
+   vec3 p=position,dir=p-cameraPosition;
+   float dist=length(dir);
+   vec2 side=normalize(vec2(-dir.z,dir.x));
+   float fade=1.-smoothstep(530.,1060.,dist);
+   p.xz+=side*((uv.x-.5)*tree.x*.48);
+   p.y+=tree.x*(uv.y*fade-.159);
+   tc=(vec2(tree.y,2.)+uv*.994+.003)/vec2(4.,3.);
+   float low=1.-smoothstep(-28.,116.,p.y);
+   float fog=1.-exp(-(.045+.21*low+dist*(.00050+.00034*(1.-clearing))));
+   float sf=pow(max(0.,dot(normalize(dir),sun)),8.);
+   vec3 air=mix(vec3(.296,.363,.412),vec3(.222,.273,.341),clearing);
+   air=mix(air,mix(vec3(.49,.55,.59),vec3(.72,.44,.26),clearing),sf*.81);
+   vec3 needle=vec3(.012,.027,.026)*(.45+.87*uv.y)*tree.z;
+   tint=mix(needle,air,fog)+sf*clearing*vec3(.084,.041,.022)*(.4+.84*low);
+   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+  }`,`
+  uniform sampler2D wood;
+  varying vec2 tc;varying vec3 tint;
+  void main(){
+   vec4 leaf=texture2D(wood,tc,-.72);
+   if(leaf.a<.27)discard;
+   gl_FragColor=vec4(tint*(.95+leaf.g*.58),1.);
+  }`,{side:T.DoubleSide});
+  const pick=rng(58754);
+  for(let strip=0;strip<n;strip+=48)for(let group=0;group<n;group+=48){
+   const pos=[],uv=[],idx=[],trees=[];
+   for(let j=strip;j<strip+48;j++)for(let i=group;i<group+48;i++){
+    const k=j*w+i,h=heights[k];
+    if(h< -12||h>132||east[i]<-900||east[i]>1620||north[j]<-400||north[j]>3720)continue;
+    const clump=relief(east[i]*.012,north[j]*.009);
+    if(clump<.32+.36*smooth((h-58)/60))continue;
+    const A=heights[k+1],B=heights[k+w],D=heights[k+w+1];
+    const q=abs(D-h)<abs(A-B);
+    for(let t=0;t<(clump-.26)*6;t++){
+     const u=pick(),v=pick(),x=mix(east[i],east[i+1],u),z=mix(north[j],north[j+1],v);
+     const y=q?h*(1-Math.max(u,v))+D*Math.min(u,v)+(u>v?A:B)*abs(u-v):
+       (u+v<1?h*(1-u-v)+A*u+B*v:D*(u+v-1)+A*(1-v)+B*(1-u));
+     const r=pos.length/3,H=3.4+(5+6.7*clump)*pick(),id=Math.floor(pick()*3),color=.6+.8*pick();
+     for(let l=0;l<4;l++){
+      pos.push(x,y,-z);uv.push(l===1||l===2?1:0,l>1?1:0);trees.push(H,id,color)
+     }
+     idx.push(r,r+1,r+2,r,r+2,r+3)
+    }
+   }
+   if(pos.length){
+    const stand=poly(stage,timber,pos,uv,idx,{tree:trees});
+    stand.renderOrder=3;stand.layers.set(1);
+    stand.geometry.computeBoundingSphere();
+    stand.geometry.boundingSphere.radius+=19;treeline.push(stand)
+   }
+  }
+  const cell=48;
+  for(let j=0;j<n;j+=cell)for(let i=0;i<n;i+=cell){
+   let vs=[],ns=[],hs=[],idx=[];
+   for(let l=j;l<=j+cell;l++)for(let m=i;m<=i+cell;m++){
+    const k=l*w+m,t=vs.length/3;
+    const a=Math.max(m-1,0),b=Math.min(m+1,n),c=Math.min(l+1,n),d=Math.max(l-1,0);
+    vs.push(east[m],heights[k],-north[l]);
+    ns.push((heights[l*w+a]-heights[l*w+b])/(east[b]-east[a]),1,(heights[c*w+m]-heights[d*w+m])/(north[c]-north[d]));
+    for(let r=0;r<4;r++)hs.push(flat[k*4+r]);
+    if(m>i&&l>j){
+     const q=t-cell-2;
+     if(abs(heights[k]-heights[k-w-1])<abs(heights[k-1]-heights[k-w]))idx.push(q,q+1,t,q,t,t-1);
+     else idx.push(q,q+1,t-1,t-1,q+1,t)
+    }
+   }
+   const g=new T.BufferGeometry();
+   for(let [name,data,sz] of [['position',vs,3],['normal',ns,3],['terrain',hs,4]])g.setAttribute(name,new T.Float32BufferAttribute(data,sz));
+   g.setIndex(idx);
+   const ridge=mesh(stage,g,mat);ridge.renderOrder=3;ridge.layers.set(1);
+   // The reflection target is 43% of the viewport. Reuse the exact same
+   // positions and light data, stepping two vertices per cell in that pass.
+   const proxy=new T.BufferGeometry(),low=[];
+   for(const name of ['position','normal','terrain'])proxy.setAttribute(name,g.getAttribute(name));
+   for(let a=0;a<cell;a+=2)for(let b=0;b<cell;b+=2){
+    const k=a*(cell+1)+b,t=k+2*(cell+1);
+    low.push(k,k+2,t+2,k,t+2,t)
+   }
+   proxy.setIndex(low);
+   const mirrorRidge=mesh(stage,proxy,mat);mirrorRidge.renderOrder=3;mirrorRidge.layers.set(2);
+  }
+ }
+ mountainRange();
  // Each 50 cm patch of road has an independent sequence of impacts. The
  // water normals and the airborne rebound share the same point in space/time.
  const rainEvent=`
@@ -1273,10 +1447,10 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  shared.aggregateMap={value:aggregate()};
 
  const ground=program(`
- attribute vec4 trackData;varying vec4 track;varying vec2 loc; varying vec3 wp;varying vec3 vn;
- void main(){track=trackData;loc=uv;wp=position;vn=normal;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
+ attribute vec4 trackData;varying vec3 bankData;varying vec4 track;varying vec2 loc; varying vec3 wp;varying vec3 vn;
+ void main(){bankData=trackData.rgb;track=abs(uv.x)>4.01?vec4(0.):trackData;loc=uv;wp=position;vn=normal;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
  `,haze+rainEvent+`
- uniform sampler2D grit,mirror,woodland,aggregateMap;varying vec4 track;
+ uniform sampler2D grit,mirror,woodland,aggregateMap,joints;varying vec3 bankData;varying vec4 track;
  uniform vec2 screen;
  uniform float time,pos;
  varying vec2 loc;varying vec3 vn;
@@ -1426,6 +1600,54 @@ function makeWorld(treeMap,noise,reflection,skyMap){
    mat=mix(mat,heath*flecks,moor);
    base=mix(base,mat*mix(1.,shadow,.54),smoothstep(4.08,6.43,x+.62*grain));
   }
+#ifdef SLOPE
+  // Cut banks have strata and mineral faces running through the world
+  // rather than stretching with the verge UVs. Rain pools in recesses.
+  if(x>5.08&&bankData.r>0.){
+   vec3 up=normalize(vn);
+   vec3 face=normalize(cross(dFdx(wp),dFdy(wp)));
+   vec3 norm=normalize(mix(up,face,.23));
+   float steep=1.-norm.y;
+   float damp=bankData.b;
+   float farm=smoothstep(954.,1024.,p.y)*(1.-smoothstep(1220.,1315.,p.y));
+   float pass=smoothstep(2535.,2648.,p.y)*(1.-smoothstep(2985.,3162.,p.y));
+   vec2 strata=vec2(dot(wp.xz,vec2(.54,.84)),wp.y+.32*wp.z-.17*wp.x);
+   vec3 weights=pow(abs(norm),vec3(4.));weights/=max(.001,weights.x+weights.y+weights.z);
+   vec3 q=wp*.114;
+   vec4 cracks=texture2D(joints,q.zy)*weights.x+texture2D(joints,q.xz)*weights.y+texture2D(joints,q.xy)*weights.z;
+   vec4 seams=texture2D(grit,strata*vec2(.049,.18)+.003*cracks.gb);
+   vec4 channels=texture2D(grit,wp.xz*.011+seams.ab*.004);
+   vec4 soil=texture2D(grit,wp.xz*.071+.012*channels.ba);
+   float scar=1.-smoothstep(.018,.093,abs(channels.b-.43)+.051*(seams.a-.5));
+   float mineral=smoothstep(.21,.49,steep+.16*damp+.38*(soil.b-.46)+.34*(channels.a-.52)+.17*scar-.14*pass-.27*farm);
+   vec2 fissure=vec2(.89*wp.x+.53*wp.z+.24*wp.y,wp.y*.98-.38*wp.z+.24*wp.x);
+   vec4 flake=texture2D(joints,fissure*vec2(.294,.47)+seams.ba*.018);
+   vec4 pit=texture2D(grit,fissure*.293+soil.ab*.011);
+   float split=max(cracks.r*(.4+.6*pit.b),flake.r*.75);
+   norm=normalize(norm+vec3(pit.bg-.5,flake.g-.5)*(.34+.29*mineral));
+   float seam=smoothstep(.1,.54,.37*seams.b+.23*seams.a+.3*cracks.g);
+   vec3 slate=mix(vec3(.063,.064,.061),vec3(.186,.173,.137),seam);
+   slate*=max(.13,.04+.64*cracks.g+.38*seams.a+.38*seams.g+.51*flake.g-.71*split+.24*cracks.b+.61*(pit.b-.5));
+   slate+=vec3(.096,.092,.083)*flake.b;
+   slate=mix(slate,vec3(.052,.074,.026),.49*smoothstep(.55,.82,seams.b*.58+channels.a*.54));
+   float scree=smoothstep(.44,.74,scar*.41+damp*.54+soil.b*.31)*smoothstep(.01,.25,steep);
+   vec3 fines=mix(vec3(.048,.034,.018),vec3(.183,.153,.114),chips.b)*(.59+.68*cracks.g+.53*grain);
+   vec3 turf=base*(.25+.61*channels.b+.42*soil.a+.16*seams.b+.31*pit.b+.53*grain);
+   turf=mix(turf,vec3(.054,.069,.022)*(.33+1.08*soil.b+.43*grain),smoothstep(.39,.73,channels.a+.22*pit.b)*.62);
+   turf=mix(turf,vec3(.066,.063,.024)*(.48+soil.b),smoothstep(.65,.93,channels.b+.35*soil.a)*.48);
+   vec3 albedo=mix(turf,slate,min(1.,mineral));
+   albedo=mix(albedo,fines,scree*.77);
+   float occlusion=bankData.r;
+   vec3 key=normalize(mix(vec3(-.76,.71,-.38),sun+vec3(0.,.18,0.),clearing));
+   float direct=max(0.,dot(norm,key)+.23*(cracks.g-.5));
+   float visibility=mix(.88,bankData.g,clearing);
+   vec3 color=albedo*(vec3(.67,.73,.81)*(.75+.25*norm.y)+
+       vec3(1.25,1.,.66)*direct*visibility*(.64+.58*clearing));
+   color*=mix(.18,1.09,occlusion);
+   color+=mineral*vec3(.079,.091,.10)*storm*pow(1.-clamp(dot(-dir,norm),0.,1.),4.)*occlusion;
+   base=mix(base,color,smoothstep(5.13,7.55,x));
+  }
+#endif
   // Low spray over distant wheel ruts, drifting with the wind across the road.
   float spray=smoothstep(12.,34.,d)*(1.-smoothstep(51.,93.,d))*(1.-dirt);
   vec2 gust=vec2(p.x*.037-time*.039,p.y*.008+time*.006);
@@ -1433,6 +1655,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   base=mix(base,vec3(.47,.54,.58),.104*spray*storm);
   gl_FragColor=vec4(mist(base),1.);
  }`,{side:T.DoubleSide});
+ const slopeMat=program(ground.vertexShader,ground.fragmentShader,{side:T.DoubleSide,defines:{SLOPE:1}});
  // A single sliding band of point sprites above the roadway, excluded from
  // the mirror. Ejected water follows a short ballistic arc and settles back.
  const crowns=program(rainEvent+`
@@ -1520,6 +1743,8 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   float a=shift.z;
   wp=position+vec3(side.x*shift.x,shift.y,side.y*shift.x);
   wp.xz+=lean.xy*a;
+  // Thin whole crowns into the fog with their bases still anchored.
+  wp.y-=shift.y*smoothstep(114.,166.,length(eye));
   wp.x+=sin(position.z*.345+time*1.37+shift.y*.31)*shift.y*.0036*a;
   tc=uv;vColor=tint;level=a;stem=vec2(lean.z,fract(4.*uv.x)-.5);
   gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
@@ -1530,7 +1755,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   vec4 col=texture2D(wood,tc,-.42);
   // Retain the ragged branch tips below the living crown. Only mask
   // the flat stem where the real trunk occupies the centre of the atlas.
-  float farFade=smoothstep(109.,168.,length(cameraPosition-wp));
+  float farFade=smoothstep(143.,166.,length(cameraPosition-wp));
   if(col.a<.30+.71*farFade)discard;
   if(level<stem.x&&abs(stem.y)<.059*(1.-.71*level)){
    bool needles=col.g>col.r*1.07;
@@ -1560,7 +1785,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  uniform sampler2D grit;
  varying vec3 N,kind;varying vec2 st;
  void main(){
-  if(length(wp-cameraPosition)>112.)discard;
+  if(length(wp-cameraPosition)>125.)discard;
   vec4 patch0=texture2D(grit,st*vec2(.66,.23));
   vec2 g=st+vec2(.034,.01)*(patch0.ba-.5);
   vec4 grain=texture2D(grit,g*vec2(3.48,.34));
@@ -1616,7 +1841,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  varying vec3 wp,basisN,quarry;
  varying float crown;
  void main(){
-  quarry=instanceColor;
+  bool talus=instanceColor.y>1.;quarry=vec3(instanceColor.x,fract(instanceColor.y),instanceColor.z);
   vec3 p=position;
   float phase=quarry.x*32.;
   p*=1.+.116*sin(phase+dot(p,vec3(3.,2.,-2.)))+.078*cos(phase*1.83+p.y*7.+p.z*5.);
@@ -1624,7 +1849,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   p.y-=max(.0,position.y-.51)*quarry.z*.26;
   mat3 m=mat3(instanceMatrix);
   float dist=length(cameraPosition-instanceMatrix[3].xyz);
-  float fade=smoothstep(51.,68.,dist);
+  float fade=talus?smoothstep(90.,130.,dist):smoothstep(51.,68.,dist);
   float height=length(m[1]);
   p.y-=1.91*fade;
   wp=instanceMatrix[3].xyz+m*p;
@@ -1791,7 +2016,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   float id=instanceColor.r,l=instanceColor.g,seed=fract(instanceColor.b);
   float d=length(base.xyz-cameraPosition);
   float y=position.y;
-  fade=1.-smoothstep(38.,65.,d);
+  fade=1.-smoothstep(44.,79.,d);
   vec3 v=position;
   float arch=step(2.,id)*step(id,3.);
   v.z=(y*y*(.23+arch*.53)+abs(v.x)*(.24-.4*seed))*seed;
@@ -2037,7 +2262,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
  const parts=[],ratios=[.46,.49,.40,.42,.54,.82,.62,.69];
  // Reuse staging buffers. Each matrix plus three shading parameters is
  // copied once into its own tile. No plant transforms run on the CPU at draw time.
- const litterBuffer=new Float32Array(700*19),strawBuffer=new Float32Array(1100*19),stemBuffer=new Float32Array(360*19),herbBuffer=new Float32Array(4000*19);
+ const litterBuffer=new Float32Array(700*19),strawBuffer=new Float32Array(1100*19),stemBuffer=new Float32Array(360*19),herbBuffer=new Float32Array(5350*19);
  // Smooth transitions in metres. This relief is scenery only. The road,
  // wheel samples, barriers and the old steel bridge retain their elevations.
  function belt(d,a,b,w){return smooth((d-a)/w)*smooth((b-d)/w)}
@@ -2097,6 +2322,24 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   const teeth=smooth((u-5)/12)*Math.max(0,S(.08*d+s*.7+x*.027)+.4*C(x*.36-d*.14));
   const spur=(hump*.87-.29)*Math.min(30,u)+ridge*(1.43+1.17*hump)+.73*S(.32*x-.054*d)+teeth*(1.8+1.6*ridge+.63*C(x*.63+d*.49));
   y=mix(y,z+spur,fade*moor(d));
+  // Eroded fill, open scars and a few hard ribs breaking through the soil.
+  // Limit all relief to the bank above the ditch. Keep the level yards and
+  // shore waterline clear, and don't disturb either viaduct abutment.
+  const settled=Math.max(field, yard, inlet, cut);
+  const rim=x>0?belt(d,2545,2619,21):0;
+  const wild=smooth((r-5.4)/5.7)*(1-.91*settled)*(1-.61*glen)*(1-rim);
+  if(wild>.001){
+   const q=d+.24*x+3.2*relief(.12*x,.077*d);
+   const broad=relief(q*.049,x*.061),g=relief(x*.14,q*.108),c=relief(.376*d,.35*x);
+   const run=abs(relief(q*.088,.035*x)-.54);
+   const wash=smooth(1-run*9)*(1.18+.94*g);
+   const edge=.59*relief(.097*d-.032*x,.15*x)+.41*relief(.37*x,.244*d);
+   const bedrock=smooth((edge-.5)*4.8)*(.53+1.47*g);
+   const fall=smooth((r-6)/19);
+   const rugged=.61+.51*moor(d)+.32*smooth((d-2920)/134);
+   y+=wild*rugged*((broad-.5)*(1.13+2.17*fall)+.68*(g-.5)+.39*(c-.5)+
+         (.33+.56*fall)*(bedrock-wash*.72));
+  }
   return y
  }
  function scenicPoint(d,x,h=0,t=at(d)){
@@ -2295,110 +2538,183 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   shelter(d,0,12,.29,0,.63);shelter(d,0,11,.56,1,.77);
   for(const s of [-1,1])shelter(d,s*8.9,5,.76,0,1.4);
  }
- // Two road cuts. The fault and bedding coordinates deform the actual face,
- // then carry through the shader so the dark joints follow the broken ledges.
+ // Two road cuts. Bake a seamless field of broken mineral faces once.
+ // Two projections at different scales interrupt the fine joints where
+ // the grain or the exposed plane changes. No per-pixel cell search.
+ function jointMap(){
+  const size=256,seed=rng(73009),sites=Array.from({length:64},()=>[.09+seed()*.82,.09+seed()*.82,seed(),seed()-.5,seed()-.5]);
+  const pixels=new Uint8Array(size*size*4);
+  for(let j=0,k=0;j<size;j++)for(let i=0;i<size;i++){
+   const x=i/32,y=j/32,u=i>>5,v=j>>5;
+   let best=8,next=8,plane=0,id=0;
+   for(let b=v-1;b<=v+1;b++)for(let a=u-1;a<=u+1;a++){
+    const p=sites[(a&7)+8*(b&7)],dx=x-a-p[0],dy=y-b-p[1],r=dx*dx+dy*dy;
+    if(r<best){next=best;best=r;id=p[2];plane=p[3]*dx+p[4]*dy}
+    else if(r<next)next=r
+   }
+   const gap=next-best,edge=clamp(1-gap*9);
+   pixels[k++]=255*edge;
+   pixels[k++]=255*clamp(.5+plane+.39*(id-.5));
+   pixels[k++]=255*clamp(1-abs(gap-.116)*8.4)*id;
+   pixels[k++]=255*id
+  }
+  const map=new T.DataTexture(pixels,size,size);
+  map.wrapS=map.wrapT=T.RepeatWrapping;map.magFilter=T.LinearFilter;
+  map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.anisotropy=4;map.needsUpdate=true;
+  return map
+ }
+ shared.joints={value:jointMap()};
  const cragMat=program(`
  attribute vec4 fault;
  varying vec4 strata;
- varying vec3 wp,stoneN;
- varying vec2 rockUV;
+ varying vec3 wp,stoneN,faceCoord;
  void main(){
-  wp=position;stoneN=normal;rockUV=uv;strata=fault;
+  wp=position;stoneN=normal;faceCoord=vec3(uv,fault.x);strata=fault;
   gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
  }`,haze+`
- varying vec4 strata;varying vec3 stoneN;varying vec2 rockUV;
- uniform sampler2D grit;
+ varying vec4 strata;
+ varying vec3 stoneN,faceCoord;
+ uniform sampler2D grit,joints;
  uniform float storm;
- float cleft(float p,float width){
-  float aa=fwidth(p);
-  return (1.-smoothstep(width*.22,width+aa*.56,abs(fract(p)-.5)))*(1.-smoothstep(.058,.28,aa));
- }
  void main(){
-  vec3 normalF=normalize(cross(dFdx(wp),dFdy(wp)));
-  vec3 n=normalize(mix(normalize(stoneN),normalF,.32));
-  float sand=strata.w;
-  vec2 p=rockUV;
-  vec4 bank=texture2D(grit,p*vec2(.011,.016));
-  vec4 lens=texture2D(grit,p*vec2(.038,.104)+bank.ba*.008);
-  vec4 chip=texture2D(grit,p*.213);
-  vec4 dust=texture2D(grit,p*.76);
-  vec4 drip=texture2D(grit,p*vec2(.14,.011)+.003*lens.ba);
-  float rag=(lens.b-.5)*.13+(chip.b-.5)*.041+(dust.a-.5)*.021;
-  float bed=strata.x+rag;
-  float seam=strata.y+.69*rag;
-  float parting=cleft(bed,.033);
-  float cracks=cleft(seam,.019)*smoothstep(.18,.58,bank.b+.22*chip.a);
-  float flake=cleft(3.38*bed+.52*bank.b,.039)*smoothstep(.32,.61,lens.a);
-  float quartz=cleft(1.87*seam-.43*bed+.19*lens.b,.016)*smoothstep(.39,.62,bank.a);
-  float mineral=.34*bank.b+.29*lens.b+.23*chip.a+.14*dust.g;
-  float grain=.62*(chip.g-.5)+.62*(lens.r-.5)+.45*(dust.b-.5);
-  vec3 slate=mix(vec3(.034,.044,.052),vec3(.172,.178,.172),mineral);
-  vec3 bluff=mix(vec3(.099,.069,.049),vec3(.326,.276,.209),mineral);
-  vec3 stone=mix(slate,bluff,sand);
-  stone*=max(.24,.43+.77*mineral+grain+.35*fract(bed)+.21*bank.a);
-  stone+=vec3(.19,.177,.141)*(quartz+.41*smoothstep(.73,.83,.53*chip.g+.47*dust.r));
-  float seep=smoothstep(.39,.72,.67*drip.b+.21*drip.a+.22*bank.g);
-  stone*=1.-seep*(.38-.24*sand);
-  float moss=smoothstep(.68,.84,mineral+.22*n.y+.23*seep-.19*sand);
-  vec3 peat=mix(vec3(.023,.036,.012),vec3(.139,.154,.056),chip.b)*(.38+.78*lens.g+.62*dust.a);
-  stone=mix(stone,peat,moss);
-  float clefts=max(max(parting,cracks),.57*flake);
-  float ao=strata.z*(1.-.74*clefts);
-  n=normalize(n+.36*(lens.gar-.5)+.38*(chip.bga-.5)+.26*(dust.agb-.5));
-  vec3 ray=reflect(normalize(wp-cameraPosition),n);
-  float up=smoothstep(-.64,.89,n.y);
-  vec3 sky=mix(vec3(.30,.284,.25),vec3(1.1,1.15,1.24),up);
-  vec3 color=stone*(sky+(.19+.76*clearing)*max(0.,dot(sun,n)));
-  float wet=(.39+.61*storm)*(.27+.72*seep)*(1.-.93*moss)*(1.-.51*sand);
-  color+=wet*(vec3(.082,.096,.12)*smoothstep(-.18,.7,ray.y)+vec3(.26,.218,.17)*pow(max(0.,dot(ray,sun)),48.));
-  gl_FragColor=vec4(mist(color*ao),1.);
+  vec3 face=normalize(cross(dFdx(wp),dFdy(wp)));
+  vec3 n=normalize(mix(normalize(stoneN),face,.42));
+  float sand=strata.w,ao=strata.z;
+  vec3 xyz=faceCoord;
+  // Route-aligned projections include the exposed sides of undercuts.
+  vec3 w=normalize(cross(dFdx(xyz),dFdy(xyz)));
+  w*=w;
+  vec2 p=xyz.xy+xyz.z*vec2(.13,.29);
+  vec2 grain=vec2(p.x+mix(-.31,.19,sand)*p.y,p.y+mix(.46,-.17,sand)*p.x);
+  vec4 bank=texture2D(grit,p*.014);
+  vec4 beds=texture2D(grit,grain*vec2(.029,.093)+bank.ba*.008);
+  vec4 chip=texture2D(grit,p*.19);
+  vec4 dust=texture2D(grit,p*.73);
+  vec4 runoff=texture2D(grit,p*vec2(.102,.009)+.003*chip.ba);
+  vec2 split=(beds.ba-.5)*.012+(chip.ab-.5)*.006+(dust.ga-.5)*.002;
+  vec2 scale=mix(vec2(.164,.081),vec2(.082,.221),sand);
+  vec4 plate=texture2D(joints,grain*scale+split)*w.z+
+             texture2D(joints,xyz.zy*scale+split)*w.x+
+             texture2D(joints,xyz.xz*scale+split)*w.y;
+  vec4 flake=texture2D(joints,vec2(p.x*.43-p.y*.29,p.y*.56+p.x*.15)+split*2.);
+  float spall=smoothstep(.31,.68,.38*bank.g+.42*chip.b+.23*beds.b);
+  float cut=max(plate.r*(.23+.77*spall),flake.r*.81*smoothstep(.42,.72,beds.g));
+  float edge=(plate.b+.53*flake.b)*spall;
+  float wet=smoothstep(.38,.71,.59*runoff.b+.18*runoff.a+.21*bank.a+.15*(1.-ao));
+  float inclusion=.33*bank.b+.34*beds.a+.23*chip.b+.10*dust.a;
+  float gritTone=.44*(beds.g-.5)+.43*(chip.g-.5)+.37*(dust.b-.5);
+  vec3 slate=mix(vec3(.04,.049,.055),vec3(.18,.174,.159),inclusion);
+  vec3 bluff=mix(vec3(.093,.066,.041),vec3(.319,.27,.21),inclusion);
+  vec3 rock=mix(slate,bluff,sand);
+  rock*=max(.17,.39+.48*strata.y+.49*plate.g+.24*flake.g+gritTone-.35*wet);
+  float salt=smoothstep(.675,.818,.51*chip.g+.49*dust.r);
+  rock+=vec3(.148,.135,.113)*(.59*salt+.81*edge);
+  float moss=smoothstep(.71,.89,.78*inclusion+.23*wet+.24*n.y+.21*bank.g-.14*sand);
+  vec3 peat=mix(vec3(.022,.032,.009),vec3(.117,.127,.032),chip.b)*(.37+.73*beds.g+.59*dust.a);
+  rock=mix(rock,peat,moss);
+  // Preserve hard arrises under grazing light, with narrow glints only on
+  // the dark rain tracks. Undersides and the foot receive little skylight.
+  n=normalize(n+.32*(chip.bga-.5)+.24*(dust.agb-.5)+.16*(beds.gar-.5)+
+      vec3(.24*(plate.a-.5),.27*(flake.g-.5),.17*(plate.g-.5)));
+  vec3 eye=normalize(cameraPosition-wp),ray=reflect(-eye,n);
+  float up=smoothstep(-.61,.89,n.y);
+  vec3 sky=mix(vec3(.18,.161,.136),vec3(1.16,1.23,1.32),up);
+  float exposure=ao*(1.-.86*cut);
+  float direct=max(0.,dot(sun,n))*(.28+.68*clearing);
+  vec3 color=rock*(sky+direct);
+  float film=(.51+.49*storm)*(.14+.83*wet)*(1.-.94*moss)*(1.-.42*sand);
+  float fresnel=pow(1.-clamp(dot(n,eye),0.,1.),3.);
+  float spec=pow(max(0.,dot(ray,sun)),mix(16.,87.,wet));
+  color+=film*(vec3(.085,.104,.132)*smoothstep(-.13,.64,ray.y)*(.32+fresnel)+vec3(.24,.212,.18)*spec);
+  gl_FragColor=vec4(mist(color*exposure),1.);
  }`,{side:T.DoubleSide});
+
+ // Intersect oblique fracture planes. Each block has its own tilt, depth,
+ // clipped corners and bedding angle. Broad high faces carry smaller chips.
+ function fractureField(seed,width,height,lean,dip){
+  const random=rng(seed);
+  const cells=Array.from({length:1024},()=>({
+   x:.12+.76*random(),y:.12+.76*random(),u:.44+random()*.47,v:.32+random()*.55,
+   roll:random()-.5,pitch:random()-.5,cut:random()-.5,depth:random(),tone:random()
+  }));
+  const hit={depth:0,tone:0};
+  return (d,h)=>{
+   const u=(d+lean*h)/width,v=(h+dip*d)/height,a=Math.floor(u),b=Math.floor(v);
+   let best=8,tone=0;
+   for(let j=b-1;j<=b+1;j++)for(let i=a-1;i<=a+1;i++){
+    const c=cells[(i&31)+32*(j&31)],x=u-i-c.x,y=v-j-c.y;
+    const r=x+c.cut*.52*y,t=y-c.cut*.33*x;
+    const bevel=Math.max(0,abs(r)-c.u,abs(t)-c.v,.71*abs(r+t)-.76,.77*abs(r-t)-.8);
+    const z=c.depth-.5+.94*x*c.roll+.81*y*c.pitch+bevel*3.39;
+    if(z<best){best=z;tone=c.tone}
+   }
+   hit.depth=best;hit.tone=tone;return hit
+  }
+ }
  function addCrags(chunk,a,b){
   const cold=b>700&&a<968;
   if(!cold&&(a>=1615||b<=1420))return;
   const side=cold?-1:1,lo=cold?700:1420,hi=cold?968:1615;
   const start=Math.max(a,lo),end=Math.min(b,hi);
-  const n=48,m=(end-start)*3,stride=n+1;
+  const n=48,m=(end-start)*3,stride=n+1,pad=9;
   const vs=[],uv=[],fault=[],indices=[],width=[];
-  const split=u=>1-smooth(abs(u-Math.floor(u)-.5)*5.7);
-  // Sample an extra column across both tile joins for matching normals.
-  for(let i=-1;i<=m+1;i++){
+  const block=cold?fractureField(381,4.35,6.28,-.38,.48):fractureField(149,6.74,2.86,.23,-.18);
+  const chip=cold?fractureField(738,1.46,2.41,.33,.33):fractureField(317,2.48,1.33,-.33,-.31);
+  // Sample a collar on both sides for identical normals and sky occlusion
+  // across tile boundaries. Only render the central strips.
+  for(let i=-pad;i<=m+pad;i++){
    const d=start+i/3,tr=at(d),c=C(tr.yaw),s=S(tr.yaw),u=d-lo;
    const f=smooth((d-lo)/50)*smooth((hi-d)/50);
-   const H=(cold?15:12.8)+2.24*S(.13*d)+2.1*C(.063*d)+1.23*S(.49*d)+.57*S(.97*d)+.23*C(2.57*d);
-   const toe=7.35+1.32*S(.105*d)+.77*C(.32*d)+.56*S(.74*d);
+   const H=(cold?15.72:13.51)+2.38*S(.13*d)+2.14*C(.063*d)+1.27*S(.49*d)+.57*S(.97*d)+.23*C(2.57*d);
+   const toe=7.61+1.01*S(.105*d)+.68*C(.273*d);
    for(let j=0;j<=n;j++){
     const k=vs.length/3,v=j/n;
     const h=-2.3+f*(H+2.3)*(v-smooth((v-.88)/.12)*.59);
-    const bed=(cold?.41:.57)*h+u*(cold?.167:-.065)+.48*S(.095*d+.093*h)+.22*C(.46*h-.13*u)+.06*C(1.81*h+.63*d);
-    const joint=(cold?.23:.15)*u+(cold?-.076:.042)*h+.24*S(.176*d+.27*h)+.16*C(.5*d-.27*h)+.035*C(1.4*d+.71*h);
-    const dent=split(joint),ledge=split(bed);
-    const rough=.19*S(1.8*d+1.02*h)+.128*C(2.37*d-1.53*h)+.097*S(5.7*d+3.1*h)+.066*C(4.67*d-6.1*h);
-    const lip=(.75+.26*S(.71*d-.36*h))*dent;
-    let x=toe+(cold?.155:.312)*h+rough+(.52*C(.64*d-.31*h)+.49*S(.47*d+.74*h));
-    x+=cold?1.23*lip+.38*ledge-.36*C(joint*TAU):.76*lip+.47*ledge-.47*S(bed*TAU);
+    const large=block(u,h),fine=chip(u,h);
+    const chips=.085*S(5.7*d+3.1*h)+.052*C(4.67*d-6.1*h);
+    let x=toe+(cold?.142:.235)*h+chips+2.32*large.depth+.62*fine.depth;
     x+=11.2*smooth((v-.78)/.22);
-    x=5.57+.5*(x-5.57+Math.sqrt((x-5.57)**2+.14));
+    x=5.57+.5*(x-5.57+Math.sqrt((x-5.57)**2+.28));
     width.push(x);
     vs.push(tr.x+side*c*x,tr.y+h,tr.z+side*s*x);
-    uv.push(u+.26*x,h+.31*x);
-    const foot=.38+.62*smooth((h+.28)/2.6);
-    fault.push(bed,joint,foot*(1-.47*dent)*(1-.34*ledge),cold?0:1);
-    if(j&&i>=0){
+    uv.push(u,h);
+    const ground=landform(d,side*x,tr)-tr.y;
+    const contact=.22+.78*smooth((h-ground+.08)/1.27);
+    fault.push(x,.65*large.tone+.35*fine.tone,contact,cold?0:1);
+    if(j&&i>-pad){
      const l=k-stride;
-     if(cold)indices.push(l-1,k-1,k,l-1,k,l);
-     else indices.push(l-1,k,k-1,l-1,l,k)
+     // Use the shorter diagonal so a projecting lip does not turn into a
+     // row of equally slanted triangles.
+     let p=l-1,q=k-1,r=k,t=l;
+     if(abs(width[p]-width[r])>abs(width[q]-width[t]))[p,q,r,t]=[q,r,t,p];
+     if(cold)indices.push(p,q,r,p,r,t);
+     else indices.push(p,r,q,p,t,r)
     }
     if(j===7&&i>=0&&i<m&&i%6===0)shelter(d,side*x,3.15,.47*f,0,1.19)
    }
   }
-  for(let i=1;i<=m+1;i++)for(let j=1;j<n;j++){
+  // Estimate the visible sky at each vertex from opposing horizon angles.
+  // This shades deeply inset joints as well as recesses beneath overhangs.
+  const horizon=(k,step,limit)=>{
+   let slope=-8;
+   for(let i=1;i<=limit;i*=2){
+    const l=k+step*i;
+    const run=step===1||step===-1?0:i/3;
+    const rise=uv[l*2+1]-uv[k*2+1];
+    slope=Math.max(slope,(width[k]-width[l])/Math.sqrt(.01+run*run+rise*rise))
+   }
+   return slope/Math.sqrt(1+slope*slope)
+  };
+  for(let i=pad;i<=m+pad;i++)for(let j=1;j<n;j++){
    const k=i*stride+j;
-   const neighbors=(width[k-1]+width[k+1]+width[k-stride]+width[k+stride])*.25;
-   fault[k*4+2]*=1-.58*clamp((width[k]-neighbors)*2.13)
+   const above=horizon(k,1,Math.min(n-j,8)),below=horizon(k,-1,Math.min(j,8));
+   const sides=horizon(k,stride,8)+horizon(k,-stride,8);
+   const canyon=.34*Math.max(0,sides)+.41*Math.max(0,above+below);
+   const lip=.28*Math.max(0,above);
+   fault[k*4+2]*=Math.max(.13,1-canyon-lip)
   }
   const face=poly(chunk,cragMat,vs,uv,indices,{fault});
-  face.geometry.setDrawRange(n*6,m*n*6);
+  face.geometry.setDrawRange(pad*n*6,m*n*6);
   // Local fans of fallen shale below the gullies. The slabs get smaller
   // and lie flatter as they spread away from the foot of the cut.
   const rand=rng(81454+a),obj=new T.Object3D(),tint=new T.Color();
@@ -2420,8 +2736,72 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   }
   if(count){scree.count=count;scree.layers.set(1);chunk.add(scree)}
  }
- const xsBank=[5,5.5,6,6.5,7,8,9,10,11,13,15,17,20,23,26,29,32,35,38,41,44,46];
+ const xsBank=[5,5.5,...Array.from({length:41},(_,i)=>i+6)];
  const edgeRow=[...xsBank.slice().reverse().map(v=>-v),-4.6,-4,-3.6,-3,-2.3,-1.6,-.8,0,.8,1.6,2.3,3,3.6,4,4.6,...xsBank];
+ // Roll both edges down into the larger valley mesh. A driver looking
+ // across a hairpin can see the backs of banks far ahead on the route.
+ const borderRock=program(`
+ varying vec3 wp;
+ void main(){wp=position;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}
+ `,haze+`
+ uniform sampler2D grit;
+ void main(){
+  vec3 n=normalize(cross(dFdx(wp),dFdy(wp)));
+  vec2 tc=vec2(.043*(wp.x+wp.z),.053*wp.y-.012*wp.z);
+  vec4 a=texture2D(grit,tc),b=texture2D(grit,wp.xz*.006+wp.y*.004);
+  float t=.08+.71*a.g+.44*b.b+.55*a.b;
+  vec3 rock=mix(vec3(.032,.042,.036),vec3(.188,.172,.127),smoothstep(.36,.7,b.b));
+  gl_FragColor=vec4(mist(rock*t*(.68+.47*max(0.,dot(n,sun)))),1.);
+ }`,{side:T.DoubleSide});
+ function flankTile(chunk,a,b){
+  const v=[],idx=[];
+  for(const side of [-1,1])for(let d=a;d<=b;d++){
+   const tr=at(d),q=scenicPoint(d,46*side,0,tr);
+   const limit=clamp((.017-tr.k*side)*55,.17,1);
+   for(let j=0;j<=5;j++){
+    const k=v.length/3,s=j/5,t=s*(31+14*relief(d*.06,side))*limit;
+    const shoulder=smooth(s*4)*(2*relief(d*.19,s*2.)-1)*3.6;
+    v.push(q.x+side*C(tr.yaw)*t,mix(q.y,-55,s*s)+shoulder,q.z+side*S(tr.yaw)*t);
+    if(d>a&&j)idx.push(k-7,k-6,k,k-7,k,k-1)
+   }
+  }
+  poly(chunk,borderRock,v,null,idx)
+ }
+ // The outer track mesh carries precomputed skylight and shadow. Look
+ // across tile joins when sampling the horizon, including on hairpins.
+ function bakeBank(a,xs,v,packed){
+  const w=xs.length,row=w*3;
+  for(let j=0;j<=64;j++){
+   const d=j+a,t=at(d);
+   for(let i=0;i<w;i++){
+    const x=xs[i],r=abs(x);
+    if(r<5.1||d>1883&&d<1966)continue;
+    const id=j*w+i,p=id*3;
+    const y=v[p+1];
+    let crest=-1,blocked=0,hollow=0;
+    for(const l of [2,6,14]){
+     const j0=j-l,j1=j+l;
+     const lo=j0<0?landform(d-l,x):v[p+1-l*row];
+     const hi=j1>64?landform(d+l,x):v[p+1+l*row];
+     const left=Math.max(0,i-l),right=Math.min(w-1,i+l);
+     const east=(v[p+1+(right-i)*3]-y)/Math.max(.5,xs[right]-x);
+     const west=(v[p+1+(left-i)*3]-y)/Math.max(.5,x-xs[left]);
+     const front=(hi-y)/l,rear=(lo-y)/l;
+     hollow=Math.max(hollow,.46*(front+rear)+.34*(east+west));
+     blocked+=clamp(east)+clamp(west)+clamp(front)+clamp(rear);
+     const lat=-.112*C(t.yaw)-S(t.yaw),along=C(t.yaw)-.112*S(t.yaw);
+     if(d>1660){
+      const offset=lat*l*1.62,forward=along*l*1.62;
+      const h=landform(d+forward,x+offset);
+      crest=Math.max(crest,(h-y)/(l*1.62))
+     }
+    }
+    packed[id*4]=Math.round(255*clamp(1-.042*blocked-.39*hollow,.22,1));
+    packed[id*4+1]=Math.round(255*smooth((.246-crest)/.23));
+    packed[id*4+2]=Math.round(255*clamp(hollow+.08))
+   }
+  }
+ }
  const props=makeProps(scenicPoint,landform);
  for(let a=-64;a<LENGTH+220;a+=64){
   const b=a+64,chunk=group(stage);
@@ -2434,8 +2814,10 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     if(j&&d>a&&(x<=-4||x>4))ids.push(k-n-1,k-n,k,k-n-1,k,k-1)
    });
   }
-  let floor=poly(chunk,ground,vs,uv,ids);floor.layers.set(1);floor.renderOrder=-1;
+  let floor=poly(chunk,slopeMat,vs,uv,ids);floor.layers.set(1);floor.renderOrder=-1;
   floor.geometry.setAttribute('trackData',new T.BufferAttribute(new Uint8Array(4*vs.length/3),4,true));
+  flankTile(chunk,a,b);
+  bakeBank(a,xs,vs,floor.geometry.attributes.trackData.array);
   roadTile(chunk,a);
   const roadVerts=floor.geometry.attributes.position.array;
    // Use the actual two triangles under each footprint, including crossfall.
@@ -2557,7 +2939,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     h*=(1-.63*ledge)*(1-.50*glen)*(1-.45*field)*(1-.25*heath)*(1-.39*water);
     if(nearShore){id=1;h=R(.62,1.26);color=1}
     else if(random()<heath*clamp(.41+bloom)){
-     color=bloom>.71?2:1;
+     color=abs(x)>11&&bloom<.81?0:bloom>.71?2:1;
      if(id>=2){id=random()>.37?4:7;h=Math.min(1.1,h)}
     }else if(random()<field+.72*glen){color=3;if(id>1)h*=.55}
     else if(random()<.71*grove+.78*yard){color=1}
@@ -2635,13 +3017,14 @@ function makeWorld(treeMap,noise,reflection,skyMap){
    // exposed area where the usual high forest understory is absent.
    if(a<3015&&b>2575||a<1880&&b>1610||a<1300&&b>965||a<645&&b>490){
     const shrub=rng(334157+a*55);
-    for(let j=0;j<740&&ng<herbBuffer.length/19-3;j++){
+    for(let j=0;j<1620&&ng<herbBuffer.length/19-3;j++){
      const d=a+64*shrub(),x=(shrub()<.5?1:-1)*(8.5+31*shrub());
      const mixHeath=moor(d),wall=crossing(d);
      const growth=.4+.31*S(.25*x+d*.25)+.21*C(x*.47-.21*d)+.24*C(.078*d);
-     if(growth<.26||x>0&&d>1048&&d<1231&&x<22||x<0&&abs(d-585)<16)continue;
-     const h=(.57+1.48*mixHeath+1.12*wall)*(.31+shrub()*.93)*growth;
-     herb(d,x,h,shrub()>.4?4:6,2,.78+shrub()*.59)
+     if(growth<.21||x>0&&d>1048&&d<1231&&x<22||x<0&&abs(d-585)<16)continue;
+     const h=(.54+1.92*mixHeath+1.22*wall)*(.31+shrub()*.93)*growth;
+     const cluster=relief(d*.14,x*.15);
+     if(cluster>.34)herb(d,x,h*(.63+.63*cluster),shrub()>.4?4:6,2,.46+shrub()*.38)
     }
    }
    let ns=0;
@@ -2690,6 +3073,58 @@ function makeWorld(treeMap,noise,reflection,skyMap){
    plantBatch(shrubs,tuftGeo,blades,herbBuffer,ng,true)
   }
 
+  // Differential weathering leaves isolated caps above the softer moor.
+  // Each cap and the collapsed plates below it follow one bedding angle.
+  for(const [m,offset,size,axis] of [[1649,-34,2.7,.77],[1791,27,2.2,-.51],
+     [2658,29,2.7,.32],[2676,24,3.24,-.47],[2685,36,2.28,.51],
+     [2751,-19,2.76,.21],[2844,23,2.42,-.54],[2880,-32,2.76,-.21],
+     [2970,31,2.82,.39],[3051,-29,2.8,-.31]]){
+   if(m<a||m>=b)continue;
+   const rand=rng(m*47),R=(a,b)=>mix(a,b,rand()),s=Math.sign(offset);
+   const pieces=new T.InstancedMesh(schist[1],rockMat,34),o=new T.Object3D(),tone=new T.Color();
+   for(let j=0;j<34;j++){
+    const cap=j<9;
+    const r=cap?size*R(.52,1.13):size*R(.08,.43);
+    const t=cap?(j-4)*.64:R(-3.1,3.1);
+    const d=clamp(m+t*size+R(-.6,.6),a,b);
+    const x=offset+axis*t*size+s*(cap?R(-1,1):R(-7.,-.45));
+    o.position.copy(bed(d,x,sample));
+    o.position.y-=r*R(.04,.27);
+    o.rotation.set(axis*.56+R(-.18,.18),-at(d).yaw-axis+R(-.22,.22),s*R(.1,.47),'YXZ');
+    o.scale.set(r*R(.54,1.),r*R(.65,1.34),r*R(.66,1.23));
+    o.updateMatrix();pieces.setMatrixAt(j,o.matrix);
+    pieces.setColorAt(j,tone.setRGB(rand(),1.12+.69*rand(),rand()))
+   }
+   pieces.layers.set(1);chunk.add(pieces)
+  }
+  // Colluvium on ledges and beneath scarps. An exposed rib feeds a fan of
+  // chips which widens downhill. Instance the same parent mineral as the
+  // roadside gravel, with a separate seed so tree placement stays stable.
+  if(b>658&&a<978||b>1376&&a<1832||b>1980&&a<2330||b>2576&&a<3180){
+   const random=rng(a*23547+53371),R=(lo,hi)=>mix(lo,hi,random());
+   const chips=new T.InstancedMesh(schist[0],rockMat,1440),obj=new T.Object3D(),tone=new T.Color();
+   let count=0;
+   for(let i=0;i<102;i++){
+    const d=R(a,b),side=random()>.5?1:-1,r=R(9,42),x=r*side;
+    if(bay(d,x)>.04||rockCut(d,x)>.4&&r<14||crossing(d)>.1&&r<20)continue;
+    const slope=(bed(d,x+side*.91,sample).y-bed(d,x-side*.91,sample).y)/1.82;
+    if(slope<.26||relief(x*.125,d*.082)<.33)continue;
+    const scatter=R(.34,.93)*(.57+clamp(slope)),fall=R(1.7,6.2),drift=R(-.57,.57);
+    for(let j=0;j<14;j++){
+     const t=j/14,along=d+t*fall*drift+R(-1,1)*(.92+1.5*t);
+     const lat=r-t*fall+R(-.66,.66);
+     if(along<a||along>=b||lat<6.5)continue;
+     const size=scatter*(j<3?R(.53,1.4):R(.11,.51))*(1.-t*.68);
+     obj.position.copy(bed(along,side*lat,sample));
+     obj.position.y-=size*R(.04,.34);
+     obj.rotation.set(R(-.42,.23),-at(along).yaw+drift+.39,side*R(.16,.83),'YXZ');
+     obj.scale.set(size*R(.58,1.09),size*R(.39,.88),size*R(.94,1.85));
+     obj.updateMatrix();chips.setMatrixAt(count,obj.matrix);
+     chips.setColorAt(count++,tone.setRGB(random(),1+random(),random()));
+    }
+   }
+   if(count){chips.count=count;chips.layers.set(1);chunk.add(chips)}
+  }
   const rocks=group(chunk);
   {
    const pick=rng(92837+531*a),between=(lo,hi)=>mix(lo,hi,pick());
@@ -2709,7 +3144,7 @@ function makeWorld(treeMap,noise,reflection,skyMap){
     bed(d,x,anchor);
     const slope=(bed(d,x+.22,probe).y-bed(d,x-.22,probe).y)/.44;
     const tilt=(bed(d+.32,x,probe).y-bed(d-.32,x,probe).y)/.64;
-    obj.position.copy(anchor);obj.position.y-=sy*between(.054,.28);
+    obj.position.copy(anchor);obj.position.y-=sy*(between(.054,.28)+(r>1.18&&edge>9?.29:0));
     obj.rotation.set(clamp(tilt,-.5,.5)+between(-.18,.18),-at(d).yaw,clamp(slope,-.57,.57)+between(-.18,.18),'YXZ');
     obj.rotateY(yaw);obj.scale.set(sx,sy,sz);obj.updateMatrix();
     moduleColor.setRGB(pick(),between(.05,1.),pick());
@@ -2789,9 +3224,14 @@ function makeWorld(treeMap,noise,reflection,skyMap){
   sun.intensity=1.45+1.75*k;
   hemi.intensity=1.67+.34*k;
   rainBand(d);
+  const viewer=at(d);
+  for(const stand of treeline){
+   const sphere=stand.geometry.boundingSphere,dx=sphere.center.x-viewer.x,dz=sphere.center.z-viewer.z;
+   stand.visible=dx*dx+dz*dz<(sphere.radius+1060)**2
+  }
   for(let p of parts){
    p.chunk.visible=p.a>d-(p.a===1856?133:98)&&p.a<d+(q<.7?142:177);
-   p.shrubs.visible=p.a<d+69;p.rocks.visible=p.a<d+73;
+   p.shrubs.visible=p.a<d+(p.a>2496?84:67);p.rocks.visible=p.a<d+70;
   }
  }
  return {stage,update,surfaceWetness,shared,road};
@@ -5843,7 +6283,7 @@ function makeGameView(renderer,trees,sky){
  rt.texture.generateMipmaps=true;
  rt.texture.minFilter=T.LinearMipmapLinearFilter;
  const world=makeWorld(texture(trees),nt,reflection.texture,texture(sky)),cab=makeCabin(nt,rt.texture);
- const ex=new T.PerspectiveCamera(62,16/9,.085,320),mirror=ex.clone(),full=new T.Scene(),quadCam=new T.OrthographicCamera(-1,1,1,-1,0,1);
+ const ex=new T.PerspectiveCamera(62,16/9,.085,7400),mirror=ex.clone(),full=new T.Scene(),quadCam=new T.OrthographicCamera(-1,1,1,-1,0,1);
  const glass=new GlassWater(),field=makeGlassField(renderer),wiper=buildWiper(cab.scene),rainAir=makeFallingRain(world.stage);
  const spray=makeTyreSpray(world,nt);
  const uu={viewMap:{value:rt.texture},noiseMap:{value:nt},depthWet:{value:field.map},time:{value:0},aspect:{value:1},blur:{value:0},speed:{value:0},turn:{value:0},hit:{value:0},lens:{value:new T.Vector2()},eye:{value:cab.cam.position},carBasis:{value:new T.Matrix3()},cameraSlope:{value:1},rainAmt:{value:1}};
@@ -6228,7 +6668,7 @@ function makeGameView(renderer,trees,sky){
   ex.aspect=aspect;ex.updateProjectionMatrix();
   ex.position.copy(point(d,c.x+(first?-.234:.168),camH+r+state.heave));ex.rotation.set(pitch+tilt,-yaw+(first?0:.071),roll,'YXZ');
   mirror.copy(ex);mirror.position.y-=(camH+state.heave)*2;mirror.rotation.set(pitch-tilt,-yaw+(first?0:.071),-roll,'YXZ');
-  mirror.layers.set(0);ex.layers.enable(1);
+  mirror.layers.set(0);mirror.layers.enable(2);ex.layers.enable(1);
   world.update(d,t,rt.width,rt.height,scale,c);
   rainAir(c,t,tr,rt.width,rt.height);
   wiper(glass.angle);
